@@ -22,7 +22,7 @@
 #define MAX_INCLUDED_FILES    128
 #define MAX_CALL_FIXUPS MAX_NODES
 #define MAX_LOCALS             32
-#define MAX_PARAMETERS         32
+#define MAX_PARAMETERS         16
 #define MAX_PINNED              3  // register locals per function: ebx, esi, edi
 #define STACK_BYTES        65536 // Size of the stack, which grows down from the top of memory
 
@@ -87,11 +87,11 @@ struct function_s {
     int defined;
     int returnType;
     int numParameters;
-    char parameterNames[MAX_PARAMETERS][ID_NAME_LENGTH];
+    char parameterNames[MAX_PARAMETERS*ID_NAME_LENGTH];
     int parameterIsArray[MAX_PARAMETERS];
     int parameterTypes[MAX_PARAMETERS];
     int numLocals;
-    char localNames[MAX_LOCALS][ID_NAME_LENGTH];
+    char localNames[MAX_LOCALS*ID_NAME_LENGTH];
     int localTypes[MAX_LOCALS];
     int localInScope[MAX_LOCALS];  // cleared when the block that declared the local ends
     int localReg[MAX_LOCALS];      // the register holding a 'register' local, or 0 if it lives in the frame

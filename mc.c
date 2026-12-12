@@ -239,12 +239,20 @@ int blockDepth = 0;      // 1 is the function body, where a local may not repeat
 int scopeFirstLocal = 0; // the first local declared in the block being parsed
 int mainFunction = -1;
 
+char *getParamName(struct function_s *f, int i) {
+    return f->parameterNames + (i * ID_NAME_LENGTH);
+}
+
+char *getLocalName(struct function_s *f, int i) {
+    return f->localNames + (i * ID_NAME_LENGTH);
+}
+
 // Returns the index of a parameter of the current function, or -1.
 int parameterIndex(const char *name) {
     if (currentFunction >= 0) {
         struct function_s *function = &functions[currentFunction];
         for (int i = 0; i < function->numParameters; i++) {
-            if (strcmp(function->parameterNames[i], name) == 0) { return i; }
+            if (strcmp(getParamName(function, i), name) == 0) { return i; }
         }
     }
     return -1;
@@ -255,7 +263,7 @@ int localIndex(const char *name) {
     if (currentFunction >= 0) {
         struct function_s *function = &functions[currentFunction];
         for (int i = function->numLocals - 1; i >= 0; i--) {
-            if (function->localInScope[i] && strcmp(function->localNames[i], name) == 0) { return i; }
+            if (function->localInScope[i] && strcmp(getLocalName(function, i), name) == 0) { return i; }
         }
     }
     return -1;
@@ -265,7 +273,7 @@ int localIndex(const char *name) {
 int localInCurrentBlock(const char *name) {
     struct function_s *function = &functions[currentFunction];
     for (int i = scopeFirstLocal; i < function->numLocals; i++) {
-        if (function->localInScope[i] && strcmp(function->localNames[i], name) == 0) { return 1; }
+        if (function->localInScope[i] && strcmp(getLocalName(function, i), name) == 0) { return 1; }
     }
     return 0;
 }
@@ -507,7 +515,7 @@ int isIntOperand(node *x) {
 // A char * value built from a char * variable with + or -, left to right: p+1+2 is ((p+1)+2). An int may be added
 // on the left (1+p), but never subtracted from.
 int isPointerExpr(node *x) {
-    if (isPointerVar(x) || isPointerIncrement(x)) { return 1; }
+    if (isPointerVar(x) || isPointerIncrement(x) || (x->kind == FUNC_CALL && x->type == TYPE_CHARPTR)) { return 1; }
     if (x->kind != ADD && x->kind != SUB) { return 0; }
     return (isPointerExpr(x->o1) && isIntOperand(x->o2)) || (x->kind == ADD && isIntOperand(x->o1) && isPointerExpr(x->o2));
 }
@@ -588,6 +596,7 @@ node *callArguments(const char *name) {
     node *call = newNode(FUNC_CALL);
     call->val = index;
     call->o1 = args;
+    if (index != BUILTIN_SYSCALL && functions[index].returnType == TYPE_CHARPTR) { call->type = TYPE_CHARPTR; }
     return call;
 }
 
@@ -846,7 +855,7 @@ node *statement() {
               // We don't support local string initializers, so reject them
               qFail(1, "-local array initialization not supported-");
           }
-          strcpy(function->localNames[local], name);
+          strcpy(getLocalName(function, local), name);
           function->localTypes[local] = localType;
           function->localInScope[local] = 1;
           function->numLocals++;
@@ -876,6 +885,7 @@ node *statement() {
               value = byteConversion(value);
           }
           x = gen(RETURN_NODE, value, NULL);
+          x->val = functions[currentFunction].returnType == TYPE_CHARPTR;
       }
       expectSym(SEMI);
   } else if (sym == IF_SYM) {
@@ -935,7 +945,7 @@ node *block(node *x) {
     nextSym();
     return x;
 }
-
+    
 // Parses a parenthesized parameter list into function.
 void parseParameters(struct function_s *function) {
     expectSym(LPAR);
@@ -947,10 +957,10 @@ void parseParameters(struct function_s *function) {
             int parameterType = declaratorType(baseType);
             if (sym != ID) { syntaxError(); }
             for (int i = 0; i < function->numParameters; i++) {
-                qFail(strcmp(function->parameterNames[i], idName) == 0, "-duplicate parameter %s-\n", idName);
+                qFail(strcmp(getParamName(function, i), idName) == 0, "-duplicate parameter %s-\n", idName);
             }
             qFail((function->numParameters >= MAX_PARAMETERS), "-too many parameters-");
-            strcpy(function->parameterNames[function->numParameters++], idName);
+            strcpy(getParamName(function, function->numParameters++), idName);
             int parameter = function->numParameters - 1;
             function->parameterTypes[parameter] = parameterType;
             nextSym();
@@ -1101,6 +1111,7 @@ void parseFunctionDefinition(const char *name, int returnType) {
 void checkArrayRefs(node *x) {
     if (!x) { return; }
     if (x->kind == SET && x->o2->kind == ARRAY_REF && (x->val == 1 || isPointerVar(x->o1))) { return; }
+    if (x->kind == RETURN_NODE && x->val == 1 && x->o1->kind == ARRAY_REF && x->o1->type == TYPE_BYTE) { return; }
     if (isComparison(x) && (isPointerish(x->o1) || isPointerish(x->o2))) {
         // A char array may be compared with a char *; checkPointerUses() decides whether it is allowed.
         if (x->o1->kind != ARRAY_REF) { checkArrayRefs(x->o1); }
@@ -1130,10 +1141,20 @@ void checkArrayRefs(node *x) {
 // A char * or int * value may only be assigned to a matching pointer, passed as a pointer argument, or used as an
 // element base. Pointer +/- int is also a pointer value. Anywhere else it is an error.
 void checkPointerUses(node *x);
+void checkPointerValue(node *x);
+
+// Checks the arguments of a call. Its value is checked by the context that uses it.
+void checkCallArguments(node *x) {
+    for (node *arg = x->o1; arg; arg = arg->o2) {
+        if (isPointerExpr(arg->o1)) { checkPointerValue(arg->o1); }
+        else { checkPointerUses(arg->o1); }
+    }
+}
 
 // Checks a pointer expression, including the pointer and int operands of its + and - operations.
 void checkPointerValue(node *x) {
     if (isPointerVar(x) || isPointerIncrement(x)) { return; }
+    if (x->kind == FUNC_CALL) { checkCallArguments(x); return; }
     if (isPointerExpr(x->o1)) {
         checkPointerValue(x->o1);
         checkPointerUses(x->o2);
@@ -1153,6 +1174,13 @@ void checkPointerOperand(node *x) {
 void checkPointerUses(node *x) {
     if (!x) { return; }
     if (x->kind == EXPR && isPointerIncrement(x->o1)) { return; }
+    if (x->kind == EXPR && x->o1->kind == FUNC_CALL) { checkCallArguments(x->o1); return; }
+    if (x->kind == RETURN_NODE && x->val == 1) {
+        qFail(!isNullConstant(x->o1) && !isPointerExpr(x->o1) && !isByteArray(x->o1) && !isArrayPointerExpr(x->o1),
+              "-return value must be a char * or 0-");
+        if (isPointerExpr(x->o1)) { checkPointerValue(x->o1); } else { checkPointerUses(x->o1); }
+        return;
+    }
     if (x->kind == SET && isPointerVar(x->o1)) {
         int ptrType = x->o1->type;
         if (isPointerExpr(x->o2)) { checkPointerValue(x->o2); return; }
@@ -1183,10 +1211,8 @@ void checkPointerUses(node *x) {
         return;
     }
     if (x->kind == FUNC_CALL) {
-        for (node *arg = x->o1; arg; arg = arg->o2) {
-            if (isPointerExpr(arg->o1)) { checkPointerValue(arg->o1); }
-            else { checkPointerUses(arg->o1); }
-        }
+        qFail(isPointerExpr(x), "-char * value used outside an assignment, argument, or index-");
+        checkCallArguments(x);
         return;
     }
     qFail(isPointerExpr(x), "-char * value used outside an assignment, argument, or index-");
@@ -1207,7 +1233,7 @@ node *defs(node *st) {
     char name[sizeof(idName)];
     expectName(name);
     if (sym == LPAR) {
-        qFail(isPointerType(type), "-functions cannot return pointers-");
+        qFail(type == TYPE_INTPTR, "-functions cannot return int *-");
         parseFunctionDefinition(name, type);
     }
     else { variableDeclarations(name, type, baseType); }

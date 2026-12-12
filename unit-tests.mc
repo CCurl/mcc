@@ -410,6 +410,25 @@ int fillPointer(char *dst, char v) {
     return 0;
 }
 
+char *pickString(int first) { if (first) { return "first"; } return "second"; }
+char *passThrough(char *s) { return s; }
+char *offsetBy(char *s, int n) { return s + n; }
+char *arrayName() { return pointerBuf; }
+char *nullPointer() { return 0; }
+
+int testPointerReturns() {
+    char *s = pickString(1);
+    check("char * function returns a string literal", s[0] == 'f');
+    check("char * function returns its char * parameter", passThrough(pointerBuf) == pointerBuf);
+    check("char * function returns a char array name", arrayName() == pointerBuf);
+    check("char * function returns char * arithmetic", offsetBy(pointerBuf, 2) == pointerBuf + 2);
+    check("char * function returns 0", nullPointer() == 0);
+    check("char * call compared with a pointer", passThrough(pointerBuf) != gStrPtr);
+    check("char * call result passed to a char * parameter", pointerSum(passThrough(gStrPtr)) == pointerSum(gStrPtr));
+    passThrough(pointerBuf);
+    return 0;
+}
+
 int testPointers() {
     char *p = pointerBuf;
     check("char * local reads an array", p[1] == 'y');
@@ -1003,6 +1022,7 @@ int main() {
     testFileIO();
     testLocalAlias();
     testPointers();
+    testPointerReturns();
     testConstants();
     testConstantShadowing();
     testProgramFlow();

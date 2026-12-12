@@ -13,8 +13,8 @@ The grammar of min-c in EBNF:
 ```ebnf
 <program>      ::= { <def> }   (must define main)
 <def>          ::= <func_def> | <func_proto> | <var_def> | <const_def>
-<func_def>     ::= ("int" | "char") <id> "(" [ <parameter> { "," <parameter> } ] ")" "{" { <statement> } "}"
-<func_proto>   ::= ("int" | "char") <id> "(" [ <parameter> { "," <parameter> } ] ")" ";"
+<func_def>     ::= ("int" | "char" [ "*" ]) <id> "(" [ <parameter> { "," <parameter> } ] ")" "{" { <statement> } "}"
+<func_proto>   ::= ("int" | "char" [ "*" ]) <id> "(" [ <parameter> { "," <parameter> } ] ")" ";"
 <parameter>    ::= ("int" | "char") [ "*" ] <id> [ "[" "]" ]   (a pointer parameter takes no "[]")
 <local_decl>   ::= ("int" | "register" "int" | "char") <local_item> { "," <local_item> } ";"   (each "char *" declarator needs its own "*", as in C)
 <local_item>   ::= [ "*" ] <id> [ "=" <expr> ]   (a pointer local may be initialized from 0, a same-type pointer, an array name of the same element type, or, for char *, a string literal; local arrays are not supported)
@@ -57,7 +57,7 @@ The grammar of min-c in EBNF:
                  | "*" <term>   (reads the char or int at a pointer or array; *e is e[0])
 <func_call>    ::= (<int_func_id> | <char_func_id>) "(" [ <expr> { "," <expr> } ] ")"
 <syscall_call> ::= "syscall" "(" <expr> { "," <expr> } ")"   (1 to 7 arguments)
-<int_func_id> and <char_func_id> are IDs of functions declared "int" and "char", respectively.
+<int_func_id> and <char_func_id> are IDs of functions declared "int" and "char", respectively. A function declared "char *" is a <char_func_id>, and its call yields a "char *" value, which can be used only where a "char *" is expected (not in integer arithmetic or assigned to an int).
 <id>           ::= [A-Za-z_][A-Za-z0-9_]*   (at most 23 characters; names a variable, constant, array, or function)
 <int>          ::= digit { digit }   (decimal only; overflow is not detected)
 <string>       ::= '"' { <character> | <escape> } '"'
@@ -75,20 +75,21 @@ The grammar of min-c in EBNF:
   - **Access:** `p[i]` and `*p` read or write a char, and `*p = e` is valid. `++p`, `--p`, `p++`, and `p--` move one char per step.
   - **Arithmetic:** a `char *` value is a `char *` variable, or a `char *` or char array with `+` or `-` applied left to right. So `p+1`, `1+p`, `buf+n`, and `p+1+2` are valid.
   - **Comparison:** `==`, `!=`, `<`, `>`, `<=`, and `>=` compare two `char *` values, a `char *` and a char array, or a `char *` and 0 (for `==` and `!=` only).
-  - **Not allowed:** storing a `char *` value in an int, a char, or a char array element; using it in int arithmetic; or returning it.
+  - **Not allowed:** storing a `char *` value in an int, a char, or a char array element; or using it in int arithmetic.
 - An `int *` variable is a pointer to 32-bit ints. It follows the same rules as `char *`, except that `p[i]`, `*p`, `++p`, `--p`, `p++`, `p--`, and `p+n` step 4 bytes per element and `*p` reads or writes a whole int. An int array name may be assigned to an `int *` variable, passed to an `int *` parameter, or used as a pointer in arithmetic.
-- Still rejected: `&x`, `p+q`, `p-q`, `p+1*2` (left to right means `(p+1)*2`), `char **`, arrays of `char *`, and `char *` function results.
+- Still rejected: `&x`, `p+q`, `p-q`, `p+1*2` (left to right means `(p+1)*2`), `char **`, arrays of `char *`, and `int *` function results.
 
 ### Other rules
 
 - `#include "file"` is handled by the lexer. It splices the file in place, and each include path string is read once.
 - `main` must be defined exactly once, as an `int` function with no parameters.
-- Functions must be declared (prototype or definition) before they are called. Functions cannot return pointers.
+- Functions must be declared (prototype or definition) before they are called. A function may return `char *`, but not `int *`.
+- A `char *` function may return a `char *` value (a parameter, a global or literal, or pointer arithmetic on one), a char array name, or 0. Returning an int, or a value of another type, is a compile error. Min-c has no local arrays and no `&x`, so every `char *` value points to a literal, a global, or caller-owned data, and a returned pointer is never a dangling local.
 - Reserved words: `do`, `else`, `if`, `while`, `void`, `int`, `char`, `return`, `const`, `register`, `for`. Using `void` or `for` is a compile error, since neither is supported.
 - `register int x;` in a function keeps `x` in a register (`ebx`, `esi`, or `edi`) instead of the frame. Only non-pointer, non-array `int` locals qualify, and a function may have at most 3. The register is zeroed on entry and restored on return, so callers see no change.
 - `syscall` is a built-in intrinsic, so it cannot name a function. `syscall(n, a1, ..., a6)` takes 1 to 7 arguments, loads them into `eax`, `ebx`, `ecx`, `edx`, `esi`, `edi`, `ebp`, and runs `int 0x80`. `ebx`, `esi`, `edi`, and `ebp` are saved and restored around the call.
 - `emit(int value)` is a library function in `lib/io.mc`. It calls `syscall` to write the low byte to stdout.
-- A `char` function's return value is narrowed to a byte. Calls can be terms or statements, and in expressions they yield an int.
+- A `char` function's return value is narrowed to a byte. A `char *` function's call yields a `char *` value. Calls can be terms or statements, and in int expressions a `char` call yields an int.
 - A function that reaches its end without a `return` returns 0.
 - A local or parameter may shadow a global or function name. A local is visible only in the block that declares it, so a name declared in a block can be reused by a later block.
 - Comments start with `//` and run to the end of the line; `/* */` comments are not supported.
