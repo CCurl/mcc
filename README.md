@@ -1,8 +1,10 @@
 # mcc
 
-A small, self-hosting compiler for a subset of C. It reads one C file and writes a standalone
-Linux x86-64 ELF executable directly: no assembler, no linker, no libc. The runtime is written in
-the same C subset and compiled in front of every program.
+A small, self-hosting compiler for a subset of C. It reads one C file and writes
+[flat assembler](https://flatassembler.net/) (FASM) source for a standalone Linux x86-64
+executable. There is no libc and no linker: the runtime is written in the same C subset and
+compiled in front of every program. (This is the `fasm-backend` branch; the `main` branch writes
+the executable directly instead.)
 
 | File | Purpose |
 |------|---------|
@@ -14,22 +16,22 @@ the same C subset and compiled in front of every program.
 
 ## Requirements
 
-Linux x86-64, `gcc` and `make` (gcc is only needed for the first bootstrap build).
+Linux x86-64, `gcc`, `fasm` and `make` (gcc is only needed for the first bootstrap build).
 
 ## Build
 
 ```
 make          # builds ./mcc
-make check    # mcc compiles itself again; the two executables must be identical
-make test     # self-hosting check, unit tests, -S consistency and error-message tests
+make check    # mcc compiles itself again; the two assembly files must be identical
+make test     # self-hosting check, unit tests, dead-code removal and error-message tests
 make clean
 ```
 
 Bootstrap stages:
 
 1. `mcc0`: `mcc.c` built by gcc (uses libc).
-2. `mcc1`: `mcc0 -o mcc1 mcc.c`. This is a libc-free executable.
-3. `mcc2`: `mcc1 -o mcc2 mcc.c`. `make check` compares it byte for byte with `mcc1`.
+2. `mcc1`: `mcc0 mcc.c > mcc1.asm`, assembled by fasm. This is a libc-free executable.
+3. `mcc2.asm`: `mcc1 mcc.c > mcc2.asm`. `make check` compares it with `mcc1.asm`.
 
 `mcc` is a copy of `mcc1`.
 
@@ -37,12 +39,13 @@ Bootstrap stages:
 
 `make test` runs:
 
-1. the self-hosting check (`mcc1` and `mcc2` must be identical);
+1. the self-hosting check (`mcc1.asm` and `mcc2.asm` must be identical);
 2. the unit tests in `test.c` (about 330 checks: literals, operators, constant folding,
    comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
    and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
    (`gcc -w -o t test.c`), which is how the expected values were validated;
-3. a check that `-S` does not change the generated executable;
+3. a check that a trivial program assembles to under 1000 bytes, i.e. that unused runtime
+   functions are dropped;
 4. error reporting: bad programs must fail with exit status 1 and the right message.
 
 When adding a test, run it under gcc first so the expected value is confirmed independently.
@@ -50,23 +53,22 @@ When adding a test, run it under gcc first so the expected value is confirmed in
 ## Usage
 
 ```
-./mcc [-S] [-o output] file.c
-./mcc -o prog prog.c && ./prog
-./mcc -S -o prog prog.c > prog.lst
+./mcc prog.c > prog.asm
+fasm prog.asm prog
+chmod +x prog        # fasm does not set the executable bit
+./prog
 ```
 
-The output defaults to `a.out` and is created with mode 0755.
-
-`-S` also prints an assembly listing of your program (not the runtime) to stdout, in Intel syntax,
-with function names, jump labels, string literals as comments and a list of globals. The listing
-is produced by the same code that emits the machine code, so it shows exactly what was generated;
-the executable is identical with or without `-S`. Frame sizes appear as `sub rsp,F12` with the
-value given by a matching `F12 = 32` line after the function.
+The output is ordinary FASM source and worth reading. Locals are named (`[rbp+l_sum_32]`), jump
+labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates
+(`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
+functions that nothing calls, including most of the runtime.
 
 `mcc` finds its runtime by reading `mcc.c` from the directory of its own executable, so keep
 `mcc.c` next to the `mcc` binary (or run it from that directory).
 
-Errors are reported as `mcc: line N: message` on stderr, with exit status 1.
+Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions
+that are declared but never defined are reported by fasm (`undefined symbol`).
 
 ## The C subset
 
@@ -93,9 +95,10 @@ Other behaviour to know about:
 - Single pass, no type checking. Pointer arithmetic is scaled; everything else is 64-bit, so `int`
   arithmetic does not wrap at 32 bits.
 - Functions must be declared (a prototype or a definition) before they are called; calling an
-  undeclared function is an error, as is declaring one that is never defined.
-- Limits: 1 MB of code, 256 KB of string literals, 2000 symbols, 100000 labels and as many
-  jumps/calls. Globals can be any size (they are not stored in the executable).
+  undeclared function is an error. Declaring a function and never defining it is only reported by
+  fasm when something calls it.
+- Limits: 2000 symbols and 131072 bytes of symbol names, 4095 characters per string literal.
+  There is no limit on code size or globals beyond what fasm itself accepts.
 - Locals are never reused between scopes, and the frame is sized for all of them.
 
 ## Grammar
@@ -184,7 +187,7 @@ Operators and punctuation: `+ - * / % & | ^ ~ ! < > = ? : , ; ( ) [ ] { }`, `== 
 What the grammar does not say (these are checked later and reported as errors): the left side of an
 assignment, `++`, `--` and `&` must be an lvalue; `*` and `[]` need a pointer; calls need a
 declared function and at most 6 arguments; functions have at most 6 parameters; `break` and
-`continue` need an enclosing loop; and every declared function must be defined.
+`continue` need an enclosing loop.
 
 ## Runtime
 
@@ -192,12 +195,11 @@ The runtime is the region at the top of `mcc.c` between `#ifdef __MCC__` and `#e
 it; mcc compiles it in front of every program (and skips it when the program is `mcc.c` itself).
 
 Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`, `strcmp`,
-`strncmp`, `strcpy`, `printf`, `dprintf`, `sprintf`.
+`strncmp`, `strcpy`, `printf`, `dprintf`.
 
 - `malloc` is a bump allocator on `brk`; nothing is ever freed.
-- `printf` takes at most 5 arguments after the format, `dprintf` and `sprintf` at most 4 (there are
-  no `va_list`s: the arguments arrive in registers). Supported formats: `%d`, `%ld`, `%x`, `%s`,
-  `%c`, `%%`.
+- `printf` takes at most 5 arguments after the format and `dprintf` at most 4 (there are no
+  `va_list`s: the arguments arrive in registers). Supported formats: `%d`, `%ld`, `%s`, `%c`, `%%`.
 - Output to fd 1 is buffered and flushed by `exit` (and when `main` returns). A crashing program
   loses its buffered output.
 - Runtime names (`putCh`, `outBuf`, ...) are visible to your program, so don't reuse them.
@@ -220,15 +222,15 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   around each call by saving it on the re-aligned stack.
 - **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
   popped back at the end of each scope.
-- **Machine code.** The compiler contains a tiny x86-64 encoder (`b1`..`b4`, `movRR`, `movImm`,
-  ...) of about 35 instruction forms. Jumps and calls always use 32-bit displacements, recorded as
-  fixups and patched at the end, so there is no jump-size optimisation. The frame size in each
-  function's prologue is patched once the body has been compiled.
-- **Listing.** Every instruction is emitted through a helper that also formats it as text when
-  `-S` is given. Listing lines are held back by one so that a `push` that turns out to be
-  unnecessary (the right operand was simple) can be dropped before it is printed.
-- **Executable layout.** One ELF header with three `PT_LOAD` segments: code at `0x400000` (r-x),
-  string literals at `0x500000` (r--, page-aligned in the file), and globals at `0x600000` (rw-,
-  zero-filled and not stored in the file). Because the data addresses are fixed, they are known
-  while compiling and need no fixups. The entry point is a small stub that calls `main(argc, argv)`
-  and passes the result to `exit`.
+- **Output.** Instructions are printed as FASM source as they are generated. A function is
+  wrapped in `if used _name`, which makes FASM drop it when nothing refers to it (this is resolved
+  over several assembler passes, so a chain of unused functions disappears entirely). Frame sizes
+  are forward-referenced equates, string literals and globals are placed at the end with
+  `postpone`, and jumps use FASM's automatic short/near selection.
+- **Owed push.** When the left operand of a binary operator is in `rax`, the `push rax` that would
+  save it is only *owed*: it is printed if any instruction follows before it is cancelled. If the
+  right operand turns out to be a plain variable or constant, nothing is printed in between and
+  the push (and the matching pop) disappear.
+- **Executable layout.** One ELF segment is produced by FASM (`format ELF64 executable`); globals
+  go in a separate zero-filled writable segment that takes no file space. The entry point is a
+  small stub that calls `main(argc, argv)` and passes the result to `exit`.
