@@ -8,8 +8,8 @@ the executable directly instead.)
 
 | File | Purpose |
 |------|---------|
-| `mcc.c` | the runtime (`printf`, `malloc`, syscalls, ...) followed by the compiler |
-| `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes for gcc |
+| `mcc.c` | the runtime (`printf`, `malloc`, syscalls, ...) followed by the compiler: lexer, parser (emits IR), FASM back end |
+| `mcc.h` | declarations: tokens, types, the IR, compiler state, prototypes, libc prototypes for gcc |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
 | `LICENSE` | MIT license |
@@ -59,10 +59,11 @@ chmod +x prog        # fasm does not set the executable bit
 ./prog
 ```
 
-The output is ordinary FASM source and worth reading. Locals are named (`[rbp+l_sum_32]`), jump
-labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates
-(`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
-functions that nothing calls, including most of the runtime.
+The output is ordinary FASM source. Temporaries live in stack slots (`[rbp-16]`) unless they are
+block-local and held in `r10`/`r11`, `register` locals may be promoted to registers, and jump
+labels are `L12`, C functions and globals get a `_` prefix. Every function is wrapped in
+`if used _name ... end if`, so FASM leaves out functions that nothing calls, including most of the
+runtime.
 
 `mcc` finds its runtime by reading `mcc.c` from the directory of its own executable, so keep
 `mcc.c` next to the `mcc` binary (or run it from that directory).
@@ -206,31 +207,38 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 
 ## How it works
 
-- **Single pass, no AST.** The parser emits code as it goes. Each expression is described by an
-  "operand state" (`vk`) that says where its value is, and code is only emitted once the value is
-  needed (`rv()` puts it in `rax`). The states are: in `rax`; an lvalue whose address is in `rax`;
-  a local variable; a global variable; a constant; or "in the flags" after a comparison.
-- **Cheap simple operands.** Because variables, constants and comparisons stay pending, `x + 5`
-  becomes `mov rax,[x]; add rax,5` with no push/pop, constant expressions fold at compile time,
-  `if (a < b)` becomes `cmp; jge`, and `a[i]` becomes one `lea` with a scaled index. `&&` and `||`
-  still go through the generic path.
+- **Two stages, no AST.** The parser builds three-address IR for each function as it reads it
+  (operations are listed in `mcc.h`, with values held in numbered virtual registers). A separate
+  back end then prints FASM for the whole program. The parser never prints assembly, so the IR is the
+  place to add optimisations or another target.
+- **Lvalues.** An expression that names a variable yields the address of the variable, and a load
+  is emitted only when its value is needed. `&&` and `||` short-circuit with branches on the IR.
 - **Types** are small integers: base type 1..4 (`char`, `int`, `long`, `void`) plus 8 per level of
   pointer.
-- **Binary operators** use precedence climbing. If the right operand is not simple, the left
-  operand is pushed, the right one evaluated, and the two popped and combined.
+- **Binary operators** use precedence climbing. Each operand becomes a virtual register, and one IR
+  operation combines them.
+- **Optimizer.** Before the back end runs, each function's IR is rewritten in place. Constants are
+  folded, branches on constants are resolved, unreachable code is dropped, and pure operations whose
+  results are never read are removed. A vreg counts as a constant only if exactly one op writes it, so
+  the results of `&&`, `||` and `?:` (written on several paths) are never folded. Division and modulus
+  are not folded or removed when they could trap.
+- **Local promotion.** Up to five scalar locals declared `register` are moved into the callee-saved
+  registers `rbx`, `r12`-`r15`. Other locals, arrays, and locals whose address escapes stay in
+  memory. Promoted locals are saved and restored in the prologue and epilogue.
+- **Block-local temporaries.** A temporary written once and read later in the same basic block, with
+  no call in between, lives in the scratch register `r10` or `r11` instead of a stack slot. Others
+  keep their slot.
+- **Back end.** Other temporaries still live in stack slots, and every operation loads its operands into
+  registers, computes, and stores the result back. Constants that fit in 32 bits are emitted as
+  immediates, and `inc`/`dec` are used for `±1`. Sub-word locals are sign-extended when loaded.
 - **Calls** follow the System V convention (up to 6 register arguments). `rsp` is aligned to 16
   around each call by saving it on the re-aligned stack.
 - **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
   popped back at the end of each scope.
-- **Output.** Instructions are printed as FASM source as they are generated. A function is
-  wrapped in `if used _name`, which makes FASM drop it when nothing refers to it (this is resolved
-  over several assembler passes, so a chain of unused functions disappears entirely). Frame sizes
-  are forward-referenced equates, string literals and globals are placed at the end with
-  `postpone`, and jumps use FASM's automatic short/near selection.
-- **Owed push.** When the left operand of a binary operator is in `rax`, the `push rax` that would
-  save it is only *owed*: it is printed if any instruction follows before it is cancelled. If the
-  right operand turns out to be a plain variable or constant, nothing is printed in between and
-  the push (and the matching pop) disappear.
+- **Output.** A function is wrapped in `if used _name`, which makes FASM drop it when nothing refers
+  to it (this is resolved over several assembler passes, so a chain of unused functions disappears
+  entirely). String literals and globals are placed at the end with `postpone`, and jumps use
+  FASM's automatic short/near selection.
 - **Executable layout.** One ELF segment is produced by FASM (`format ELF64 executable`); globals
   go in a separate zero-filled writable segment that takes no file space. The entry point is a
   small stub that calls `main(argc, argv)` and passes the result to `exit`.

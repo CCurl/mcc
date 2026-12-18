@@ -649,6 +649,29 @@ void testMain(int argc, char **argv) {
     check(argv[0][0] != 0, 1, "argv[0]");
 }
 
+void testRegister() {
+    register int i, s;
+    register char c;
+    int x, *p;
+    register int k;
+    s = 0;
+    i = 5;
+    while (i--) s++;
+    check(s, 5, "register counting loop");
+    check(i, -1, "register decrement past zero");
+    c = -1;
+    check(c, -1, "register char sign-extends");
+    s = 0;
+    for (register int j = 0; j < 3; j++) s += j;
+    check(s, 3, "register in for-init");
+    x = 3;
+    p = &x;
+    *p = 7;
+    check(x, 7, "register local whose address is taken stays in memory");
+    k = 2;
+    check(k, 2, "register local after address-taken local");
+}
+
 int main(int argc, char **argv) {
     testLiterals();
     testStrings();
@@ -666,6 +689,7 @@ int main(int argc, char **argv) {
     testScopes();
     testFunctions();
     testGlobals();
+    testRegister();
     testMain(argc, argv);
     if (failures) printf("%d of %d checks FAILED\n", failures, checks);
     else printf("all %d checks passed\n", checks);

@@ -9,7 +9,7 @@ mcc1.asm: mcc0
 	./mcc0 mcc.c > $@
 
 mcc1: mcc1.asm
-	fasm mcc1.asm $@ && chmod +x $@
+	fasm -m 65536 mcc1.asm $@ && chmod +x $@
 
 mcc: mcc1
 	cp mcc1 mcc
@@ -40,7 +40,12 @@ test: mcc check
 	rm -f t_err.c t_err.txt t_small.c t_small.asm t_small; \
 	if [ $$fail -eq 0 ]; then echo "error reporting OK"; fi; exit $$fail
 
+# compile one program: make build FILE=prog.c  writes prog.asm and the executable prog
+build: mcc
+	@test -n "$(FILE)" || { echo "usage: make build FILE=prog.c"; exit 1; }
+	./mcc $(FILE) > $(FILE:.c=.asm) && fasm $(FILE:.c=.asm) $(FILE:.c=) > /dev/null && chmod +x $(FILE:.c=)
+
 clean:
 	rm -f mcc mcc0 mcc1 mcc1.asm mcc2.asm test.asm test_mcc t_err t_err.c t_err.txt t_small t_small.c t_small.asm
 
-.PHONY: all check test clean
+.PHONY: all check test build clean

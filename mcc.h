@@ -1,7 +1,7 @@
 // mcc.h - declarations for mcc, a tiny self-hosting C-subset compiler.
-// mcc reads one C file (following #include "file") and writes FASM (flat assembler) source for a
-// standalone x86-64 Linux executable. The runtime at the top of mcc.c is compiled in first, so no
-// libc is needed.
+// mcc reads one C file (following #include "file"), builds three-address IR, and then writes
+// FASM (flat assembler) source for a standalone x86-64 Linux executable. The runtime at the top of
+// mcc.c is compiled in first, so no libc is needed.
 //
 // The supported C subset is documented in README.md.
 
@@ -23,7 +23,7 @@ char *strcpy(char *dst, char *src);
 enum {
     kEof = 128, kNum, kId, kStr,
     kIf, kElse, kWhile, kFor, kReturn, kBreak, kContinue,
-    kInt, kChar, kLong, kVoid, kEnum, kSizeof,
+    kInt, kChar, kLong, kVoid, kEnum, kSizeof, kRegister,
     kEq, kNe, kLe, kGe, kAnd, kOr, kShl, kShr, kInc, kDec, kAddEq, kSubEq, kEllipsis
 };
 
@@ -55,17 +55,82 @@ int symVal[2000];    // enum value, local offset, global size in bytes
 int symArr[2000];
 int nsym;
 
+// ---- intermediate representation ----
+// Each instruction is (op, dst, a, b, k) in the parallel arrays below; the meaning of each op is
+// given by the comment on it. Values live in virtual registers (vregs), numbered per function.
+enum {
+    iConst = 1,  // dst = a                                  (a is a constant)
+    iMov,        // dst = a
+    iBin,        // dst = a <k> b                            (k is the operator token)
+    iUn,         // dst = <k> a                              (k is '-', '~' or '!')
+    iSext,       // dst = a sign-extended from k bytes (1 or 4)
+    iAddrLocal,  // dst = address of the local at rbp+a
+    iAddrGlobal, // dst = address of the global with symbol number a
+    iStrAddr,    // dst = address of the string data labelled a
+    iLoad,       // dst = k-byte value at address a, sign-extended
+    iStore,      // k-byte store of b to address a
+    iCall,       // dst = call of symbol a; b indexes irArg, k arguments
+    iLabel,      // label a
+    iJmp,        // jump to label a
+    iBz,         // jump to label b if vreg a is zero
+    iBnz,        // jump to label b if vreg a is nonzero
+    iRet,        // return vreg a (a is -1 for no value)
+    iSpill,      // save parameter register a to rbp+b
+    iFunc,       // start of function symbol a; b = locals bytes, k = vregs (set at the end)
+    iFuncEnd,    // end of the function
+    iData        // string data: label a, k bytes from strPool at offset b
+};
+
+int irOp[131072];
+int irDst[131072];
+long irA[131072];
+long irB[131072];
+int irK[131072];
+int irN;
+int irArg[65536];      // vregs of call arguments
+int irArgN;
+char strPool[262144];
+int strPoolLen;
+enum { irMax = 131072, irArgMax = 65536, strPoolMax = 262144 };
+
+// ---- optimizer tables, reused for each function (indexed by vreg) ----
+int defCnt[131072];  // number of ops that write the vreg
+int useCnt[131072];  // number of ops that read the vreg
+int isK[131072];     // 1 if the vreg is a constant with value kVal
+long kVal[131072];
+
+// ---- local promotion tables, indexed by vreg. A promoted local lives in a callee-saved register.
+// A local is named by its slot, -offset/8 (offsets are multiples of 8, so slot 1 is rbp-8).
+int isAddr[131072];   // 1 if the vreg is the address of a local (set by iAddrLocal)
+int addrSlot[131072]; // the slot of that local
+int isBad[131072];    // 1 if the address escapes: used other than by a load or store, or an array
+int okUse[131072];    // number of loads and stores that use the address
+int slotReg[16384];   // 1 if the local in this stack slot was declared 'register'
+int homeReg[131072];  // -1, or the callee-saved register index (0..4) this vreg lives in
+int offBad[16384];    // 1 if a slot's address escapes, so the slot must stay in memory
+int offUse[16384];    // loads and stores of a slot; -1 once the slot is promoted
+int tmpReg[131072];   // -1, or 0/1 for scratch register r10/r11 holding this block-local vreg
+int tmpDef[131072];   // position of the op that writes the vreg, -1 if unwritten, -2 if not eligible
+int tmpBlk[131072];   // basic block of that op
+int tmpCalls[131072]; // calls up to and including that op
+int tmpLast[131072];  // position of the last op that reads the vreg, or -1
+int homeSlot[5];      // slots promoted in the current function
+int homeN;            // how many
+
 // ---- code generator state ----
-int ty;        // type of the last expression
-int vk;        // where the value of the expression just parsed is (see "operand states" in mcc.c)
-long vVal;     // its offset, symbol number, constant or flag condition, depending on vk
-int owed;      // 1 while a "push rax" has been requested but not yet printed
+int ty;        // type of the expression just parsed
+int vr;        // its vreg, or with lv set, the vreg holding the address of the lvalue
+int lv;        // 1 if vr is the address of an lvalue of type ty
+int nvreg;     // vregs used so far by the current function
 int labelCnt;
 int locOff;    // bytes of locals allocated in the current function
 int brkLbl;
 int contLbl;
 int argRegs[6];
 char *regName[10];
+int curLoc;    // back end: locals bytes of the function being printed
+int curVregs;  // back end: vregs of that function, including the homes
+int curHomes;  // back end: how many of those vregs are homes (promoted locals)
 
 // ---- functions ----
 void fatal(char *msg);
@@ -75,58 +140,54 @@ int isDigit(int c);
 char *readFile(char *name);
 int addSym(char *name, int kind, int type, int val);
 int lookup(char *name);
+void initSyms();
 void directive();
 int esc(int c);
+int two(int c, int d, int t);
 void next();
 int sizeOf(int t);
 int isType(int t);
 int baseType();
 int stars(int t);
-char *rn(int r);
-char *sizeName(int s);
-char *loadOp(int s);
-char *aluName(int op);
-char *ccName(int cc);
-void flushPush();
-void pushLater();
-void lst(char *fmt, long a, long b, long c);
-void ins(char *s);
-void printMem(int k, long off);
+int emit(int op, int dst, long a, long b, int k);
+int newV();
 int newLbl();
+int constV(long v);
+int binV(int op, int a, int b);
+int unV(int op, int a);
+int scaleV(int v, int sz);
+int isCmp(int op);
+int arithV(int op, int a, int lt, int b, int rt);
+int loadV(int t, int addr);
+void storeV(int t, int addr, int v);
+int addrLocal(long off, int arr);
+int addrGlobal(int id);
+int extV(int t, int a);
+int rvalue();
+void promoteLocals(int f, int e, int n);
+void allocTemps(int f, int nv);
+void tmpUse(int v, int i, int blk, int calls);
+void optimizeFunc(int f);
+int foldOk(int op, long b);
+long foldBin(int op, long a, long b);
+long foldUn(int op, long a);
+int writesDst(int op);
+int readsA(int i);
+int readsB(int i);
+int isPure(int i);
+void makeConst(int i, long v);
+void foldFunc(int f, int e, int n);
+void removeDead(int f, int e, int n);
+void setVal(int v, int t);
+void setLv(int addr, int t);
 void lbl(int n);
 void jump(int n);
-void jcc(int cc, int n);
-void cmp0();
-void movRR(int dst, int src);
-void movImm(int r, long v);
-void pushR(int r);
-void popR(int r);
-void alu(char *op);
-void aluImm(char *op, long v);
-void setcc(int cc);
-void scaleReg(int r, int sz);
-void leaveRet();
-void load(int t);
-void store(int t);
-int isLval();
-void varLoad(int t, int k, long off, int r);
-void varStore(int t, int k, long off);
-void leaVar(int r, int k, long off);
-void toRcx();
-void toAddr();
-void rv();
 void jz(int n);
-int log2Exact(long v);
-int fold(int op, long a, long b);
-void divide();
-void arith(int op, int lt, int rt, int imm, long iv);
-void rightOp(int op, int lt, int rt);
-int prec(int t);
-void signExt(int t);
-void call(int id);
+int call(int id);
 void primary();
 void incDec(int op, int post);
 void postfixOps();
+int prec(int t);
 void unary();
 void binary(int minPrec);
 void assign();
@@ -139,4 +200,21 @@ void enumDecl();
 void funcDecl(char *nm, int rt);
 void topLevel();
 void compileFile(char *path);
-void initSyms();
+char *loadOp(int s);
+char *sizeName(int s);
+char *condName(int op);
+void ins(char *s);
+void slot(int v);
+void loadR(char *reg, int v);
+void storeR(int v, char *reg);
+void asmBin(int i);
+void asmUn(int i);
+void asmSext(int i);
+void asmLoad(int i);
+void asmStore(int i);
+void asmCall(int i);
+void asmRet(int i);
+void asmFunc(int i);
+void asmData(int i);
+void asmOp(int i);
+void emitProgram();

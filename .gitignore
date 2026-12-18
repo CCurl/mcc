@@ -71,3 +71,5 @@ mcc0
 mcc1
 mcc
 bench
+*.asm
+test_mcc
