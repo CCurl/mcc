@@ -96,6 +96,8 @@ enum { irMax = 131072, irArgMax = 65536, strPoolMax = 262144 };
 // ---- optimizer tables, reused for each function (indexed by vreg) ----
 int defCnt[131072];  // number of ops that write the vreg
 int useCnt[131072];  // number of ops that read the vreg
+int lastDef[131072]; // position of the last op that writes the vreg, or -1
+int copyAt[131072];  // position of the mov that last set the vreg to a copy, or -1
 int isK[131072];     // 1 if the vreg is a constant with value kVal
 long kVal[131072];
 

@@ -961,20 +961,28 @@ int immOk(int op, int b) {
 void asmBin(int i) {
     int op = irK[i], b = irB[i];
     long c;
-    loadR("rax", irA[i]);
+    char *r = "rax";
+    int inHome = 0;
+    // an immediate update of a promoted local is done in its own register: "i = t - 1" is "mov rbx,t; dec rbx"
+    if (immOk(op, b) && !isCmp(op) && homeReg[irDst[i]] >= 0) {
+        r = homeName(homeReg[irDst[i]]);
+        inHome = 1;
+        if (irA[i] != irDst[i]) loadR(r, irA[i]);
+    }
+    else loadR("rax", irA[i]);
     if (immOk(op, b)) {
         c = kVal[b];
-        if (op == '+' && c == 1) ins("inc rax");
-        else if (op == '+' && c == -1) ins("dec rax");
-        else if (op == '-' && c == 1) ins("dec rax");
-        else if (op == '-' && c == -1) ins("inc rax");
-        else if (op == '+') printf("\tadd rax,%ld\n", c);
-        else if (op == '-') printf("\tsub rax,%ld\n", c);
-        else if (op == '&') printf("\tand rax,%ld\n", c);
-        else if (op == '|') printf("\tor rax,%ld\n", c);
-        else if (op == '^') printf("\txor rax,%ld\n", c);
+        if (op == '+' && c == 1) printf("\tinc %s\n", r);
+        else if (op == '+' && c == -1) printf("\tdec %s\n", r);
+        else if (op == '-' && c == 1) printf("\tdec %s\n", r);
+        else if (op == '-' && c == -1) printf("\tinc %s\n", r);
+        else if (op == '+') printf("\tadd %s,%ld\n", r, c);
+        else if (op == '-') printf("\tsub %s,%ld\n", r, c);
+        else if (op == '&') printf("\tand %s,%ld\n", r, c);
+        else if (op == '|') printf("\tor %s,%ld\n", r, c);
+        else if (op == '^') printf("\txor %s,%ld\n", r, c);
         else printf("\tcmp rax,%ld\n\tset%s al\n\tmovzx rax,al\n", c, condName(op));
-        storeR(irDst[i], "rax");
+        if (!inHome) storeR(irDst[i], "rax");
         return;
     }
     loadR("rcx", b);
@@ -1308,6 +1316,72 @@ void removeDead(int f, int e, int n) {
     }
 }
 
+// The source vreg that v can be read from instead, or -1. v must be a copy made by a mov in the current
+// block (after position lbl) whose source and v have not been written since.
+int copySrc(long v, int lbl) {
+    int p = copyAt[v];
+    if (p < 0 || p < lbl) return -1;
+    if (lastDef[v] != p) return -1;
+    if (lastDef[irA[p]] > p) return -1;
+    return irA[p];
+}
+
+// Block-local copy propagation: reads of a copy are replaced by its source.
+void copyFunc(int f, int e, int n) {
+    int i, j, op, lbl = f, s;
+    for (i = 0; i < n; i++) {
+        lastDef[i] = -1;
+        copyAt[i] = -1;
+    }
+    for (i = f + 1; i < e; i++) {
+        op = irOp[i];
+        if (op == 0) continue;
+        if (op == iLabel) lbl = i;
+        if (readsA(i)) {
+            s = copySrc(irA[i], lbl);
+            if (s >= 0) irA[i] = s;
+        }
+        if (readsB(i)) {
+            s = copySrc(irB[i], lbl);
+            if (s >= 0) irB[i] = s;
+        }
+        if (op == iCall) {
+            for (j = 0; j < irK[i]; j++) {
+                s = copySrc(irArg[irB[i] + j], lbl);
+                if (s >= 0) irArg[irB[i] + j] = s;
+            }
+        }
+        if (writesDst(op)) {
+            lastDef[irDst[i]] = i;
+            copyAt[irDst[i]] = (op == iMov && irA[i] != irDst[i]) ? i : -1;
+        }
+    }
+}
+
+// Writes a result straight into the variable it is copied to: "t = a op b; d = mov t" becomes "d = a op b"
+// when t has no other use. The two ops are adjacent, so nothing reads d in between.
+void coalesceFunc(int f, int e, int n) {
+    int i, j, p = -1;
+    for (i = 0; i < n; i++) useCnt[i] = 0;
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] == 0) continue;
+        if (readsA(i)) useCnt[irA[i]]++;
+        if (readsB(i)) useCnt[irB[i]]++;
+        if (irOp[i] == iCall) {
+            for (j = 0; j < irK[i]; j++) useCnt[irArg[irB[i] + j]]++;
+        }
+    }
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] == 0) continue;
+        if (irOp[i] == iMov && p >= 0 && writesDst(irOp[p]) && irDst[p] == irA[i] && useCnt[irA[i]] == 1 && irDst[i] != irA[i]) {
+            irDst[p] = irDst[i];
+            irOp[i] = 0;
+            continue;
+        }
+        p = i;
+    }
+}
+
 int homeOf(int s) {                      // the home index of a promoted slot, or -1
     int j;
     for (j = 0; j < homeN; j++) if (homeSlot[j] == s) return j;
@@ -1402,6 +1476,8 @@ void optimizeFunc(int f) {
     while (irOp[e] != iFuncEnd) e++;
     promoteLocals(f, e, irK[f]);
     foldFunc(f, e, irK[f]);
+    copyFunc(f, e, irK[f]);
+    coalesceFunc(f, e, irK[f]);
     removeDead(f, e, irK[f]);
 }
 

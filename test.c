@@ -650,7 +650,7 @@ void testMain(int argc, char **argv) {
 }
 
 void testRegister() {
-    register int i, s;
+    register int i, s, a, b;
     register char c;
     int x, *p;
     register int k;
@@ -670,6 +670,11 @@ void testRegister() {
     check(x, 7, "register local whose address is taken stays in memory");
     k = 2;
     check(k, 2, "register local after address-taken local");
+    a = 5;
+    b = a;
+    a = a - 1;
+    check(b, 5, "copy keeps the value from before its source changed");
+    check(a, 4, "register local updated after a copy");
 }
 
 int main(int argc, char **argv) {
