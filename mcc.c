@@ -733,7 +733,7 @@ void postfixOps() {
                 owed = 0;
                 if (vVal != 0) aluImm("add", vVal * sz);
             } else {
-                if (owed && vk >= 2 && vk <= 3) {
+                if (owed && (vk >= 2) && (vk <= 3)) {
                     owed = 0;                                 // simple index: no need to save rax
                     toRcx();
                 } else {
