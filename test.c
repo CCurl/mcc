@@ -677,6 +677,30 @@ void testRegister() {
     check(a, 4, "register local updated after a copy");
 }
 
+void testLong() {
+    long l, big;
+    int i;
+    long *lp;
+    check(sizeof(long), 8, "sizeof long");
+    big = 65536;
+    big = big * 65536;                          // 2^32, beyond the int range
+    check(big, mul(65536, 65536), "long multiply past 32 bits");
+    l = 1;
+    l = l << 40;
+    check(l > big, 1, "long shift past 32 bits");
+    i = 5;
+    l = big + i;
+    check(l - big, 5, "int added to long keeps the long value");
+    check(l > i, 1, "long compared with int");
+    l = 0;
+    l = l - 1;
+    check(l, -1, "long negative");
+    lp = &glarr[3];
+    check(lp - glarr, 3, "pointer difference of long pointers");
+    check((lp - glarr) * 1073741824 / 1073741824, 3, "pointer difference has type long");
+    check(mul(big, 2) / big, 2, "long argument and return value");
+}
+
 int main(int argc, char **argv) {
     testLiterals();
     testStrings();
@@ -695,6 +719,7 @@ int main(int argc, char **argv) {
     testFunctions();
     testGlobals();
     testRegister();
+    testLong();
     testMain(argc, argv);
     if (failures) printf("%d of %d checks FAILED\n", failures, checks);
     else printf("all %d checks passed\n", checks);
