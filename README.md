@@ -78,16 +78,16 @@ that are declared but never defined are reported by fasm (`undefined symbol`).
 - **Declarations:** global and local variables (locals may have initialisers, and several
   declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
   prototypes, `...` in prototypes.
-- **Statements:** `if`/`else`, `while`, `for` (including `for (int i = 0; ...)`), `break`,
+- **Statements:** `if`/`else`, `while`, `do`/`while`, `for` (including `for (int i = 0; ...)`), `break`,
   `continue`, `return`, blocks.
 - **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
-  `!`, unary `-`, `?:`, `=`, `+=`, `-=`, prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
+  `!`, unary `-`, `?:`, `=`, compound assignment (`+= -= *= /= %= &= |= ^= <<= >>=`), prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
   `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
 - **Preprocessor:** `#include "file"` is followed; every other `#` line is ignored.
 
-Not supported: `struct`, `union`, `switch`, `do`, `goto`, `typedef`, `unsigned`, `float`/`double`,
+Not supported: `struct`, `union`, `switch`, `goto`, `typedef`, `unsigned`, `float`/`double`,
 function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
-compound assignment other than `+=` and `-=`, string concatenation, `#define`, `/* */` comments
+string concatenation, `#define`, `/* */` comments
 (use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
 (write `()`).
 
@@ -132,6 +132,7 @@ stmt         ::= block
                | ";"
                | "if" "(" expr ")" stmt [ "else" stmt ]
                | "while" "(" expr ")" stmt
+               | "do" stmt "while" "(" expr ")" ";"
                | "for" "(" ( local-decl | expr ";" ) expr ";" expr ")" stmt
                | "return" [ expr ] ";"
                | "break" ";"
@@ -143,7 +144,7 @@ local-var    ::= { "*" } ID [ "[" NUM "]" ] [ "=" assign ]            no initial
 
 expr         ::= assign
 assign       ::= binary [ "?" assign ":" assign
-                        | ( "=" | "+=" | "-=" ) assign ]
+                        | ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" ) assign ]
 
 binary       ::= or
 or           ::= and   { "||" and }
@@ -181,9 +182,9 @@ comment  ::= "//" up to the end of the line
 directive::= "#include" '"' file '"'  |  "#" anything else, which is ignored
 ```
 
-The keywords are `if else while for return break continue int char long void enum sizeof`.
+The keywords are `if else while do for return break continue int char long void enum sizeof`.
 Operators and punctuation: `+ - * / % & | ^ ~ ! < > = ? : , ; ( ) [ ] { }`, `== != <= >= && ||`,
-`<< >> ++ -- += -=` and `...`.
+`<< >> ++ -- += -= *= /= %= &= |= ^= <<= >>=` and `...`.
 
 What the grammar does not say (these are checked later and reported as errors): the left side of an
 assignment, `++`, `--` and `&` must be an lvalue; `*` and `[]` need a pointer; calls need a
@@ -234,6 +235,11 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   keep their slot.
 - **Compare and branch.** A comparison whose result is read only by the branch right after it is emitted as
   `cmp` followed by a `jcc`, with no `setcc` and no bool in a register.
+- **Post-decrement tests.** `while (i--)` tests the copy of `i` taken before the decrement. That test is
+  rewritten to compare the decremented value with the decrement's amount, so the loop tests `i` directly
+  and needs no separate copy.
+- **Branch over jump.** A conditional branch that skips a jump (`bz L1; jmp L2; L1:`) is inverted to a
+  single branch to `L2`. A loop's back edge is then one `jcc`.
 - **Forwarding into promoted locals.** After `d = s` where `d` is a promoted local, later reads of `s` in
   the same block read `d` until either is written. Copies into promoted locals are not propagated
   backwards. Register-to-register `+`/`-` of a constant is emitted as `lea`, and a branch on a register

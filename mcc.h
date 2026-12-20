@@ -22,9 +22,10 @@ char *strcpy(char *dst, char *src);
 // ---- tokens: single-character tokens are their own ASCII code ----
 enum {
     kEof = 128, kNum, kId, kStr,
-    kIf, kElse, kWhile, kFor, kReturn, kBreak, kContinue,
+    kIf, kElse, kWhile, kFor, kDo, kReturn, kBreak, kContinue,
     kInt, kChar, kLong, kVoid, kEnum, kSizeof, kRegister,
-    kEq, kNe, kLe, kGe, kAnd, kOr, kShl, kShr, kInc, kDec, kAddEq, kSubEq, kEllipsis
+    kEq, kNe, kLe, kGe, kAnd, kOr, kShl, kShr, kInc, kDec,
+    kAddEq, kSubEq, kMulEq, kDivEq, kModEq, kAndEq, kOrEq, kXorEq, kShlEq, kShrEq, kEllipsis
 };
 
 // symbol kinds

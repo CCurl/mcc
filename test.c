@@ -349,7 +349,7 @@ void testTernary() {
 void testAssignment() {
     int i = 5, j;
     char c = 'a';
-    long l = 1;
+    long l = 1, m;
     int k;
     i = 7;
     check(i, 7, "assign");
@@ -357,6 +357,28 @@ void testAssignment() {
     check(i, 10, "+=");
     i -= 4;
     check(i, 6, "-=");
+    i *= 5;
+    check(i, 30, "*=");
+    i /= 4;
+    check(i, 7, "/=");
+    i %= 4;
+    check(i, 3, "%=");
+    i <<= 3;
+    check(i, 24, "<<=");
+    i >>= 2;
+    check(i, 6, ">>=");
+    i &= 3;
+    check(i, 2, "&=");
+    i |= 5;
+    check(i, 7, "|=");
+    i ^= 2;
+    check(i, 5, "^=");
+    m = 2;
+    m <<= 40;
+    check(m >> 40, 2, "<<= on long");
+    i = 3;
+    i = i *= 2;
+    check(i, 6, "compound assignment as an expression");
     i = j = 9;
     check(i + j, 18, "chained assignment");
     check((i = 3) + 1, 4, "assignment as an expression");
@@ -567,6 +589,15 @@ void testControl() {
         n += i;
     }
     check(n, 5 + 6 + 7 + 8, "while with continue and break");
+    i = 0; n = 0;
+    do { i++; n += i; } while (i < 0);
+    check(n, 1, "do runs its body once");
+    i = 0; n = 0;
+    do { i++; if (i < 3) continue; n += i; } while (i < 6);
+    check(n, 3 + 4 + 5 + 6, "do with continue goes to the condition");
+    i = 0;
+    do { i++; if (i == 4) break; } while (1);
+    check(i, 4, "do with break");
     n = 0;
     for (i = 0; i < 10; i++) n += i;
     check(n, 45, "for");

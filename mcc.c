@@ -184,6 +184,7 @@ void initSyms() {
     argRegs[3] = 1; argRegs[4] = 8; argRegs[5] = 9;
     addSym("if", sKw, 0, kIf);         addSym("else", sKw, 0, kElse);
     addSym("while", sKw, 0, kWhile);   addSym("for", sKw, 0, kFor);
+    addSym("do", sKw, 0, kDo);
     addSym("return", sKw, 0, kReturn); addSym("break", sKw, 0, kBreak);
     addSym("continue", sKw, 0, kContinue);
     addSym("int", sKw, 0, kInt);       addSym("char", sKw, 0, kChar);
@@ -297,9 +298,13 @@ void next() {
         return;
     }
     if (c == '.' && src[1] == '.' && src[2] == '.') { src += 3; tok = kEllipsis; return; }
+    if (c == '<' && src[1] == '<' && src[2] == '=') { src += 3; tok = kShlEq; return; }
+    if (c == '>' && src[1] == '>' && src[2] == '=') { src += 3; tok = kShrEq; return; }
     if (two('=', '=', kEq) || two('!', '=', kNe) || two('<', '=', kLe) || two('>', '=', kGe) ||
             two('&', '&', kAnd) || two('|', '|', kOr) || two('<', '<', kShl) || two('>', '>', kShr) ||
-            two('+', '+', kInc) || two('-', '-', kDec) || two('+', '=', kAddEq) || two('-', '=', kSubEq))
+            two('+', '+', kInc) || two('-', '-', kDec) || two('+', '=', kAddEq) || two('-', '=', kSubEq) ||
+            two('*', '=', kMulEq) || two('/', '=', kDivEq) || two('%', '=', kModEq) ||
+            two('&', '=', kAndEq) || two('|', '=', kOrEq) || two('^', '=', kXorEq))
         return;
     tok = c;
     src++;
@@ -376,6 +381,20 @@ int scaleV(int v, int sz) {
 
 int isCmp(int op) { return op == '<' || op == '>' || op == kLe || op == kGe || op == kEq || op == kNe; }
 
+// The binary operator behind a compound assignment token (x op= y is x = x op y).
+int compoundOp(int t) {
+    if (t == kAddEq) return '+';
+    if (t == kSubEq) return '-';
+    if (t == kMulEq) return '*';
+    if (t == kDivEq) return '/';
+    if (t == kModEq) return '%';
+    if (t == kAndEq) return '&';
+    if (t == kOrEq) return '|';
+    if (t == kXorEq) return '^';
+    if (t == kShlEq) return kShl;
+    return kShr;
+}
+
 // a <op> b, where a has type lt and b has type rt; sets ty to the type of the result.
 // Pointer arithmetic scales the integer operand by the size of the pointed-to type.
 int arithV(int op, int a, int lt, int b, int rt) {
@@ -445,6 +464,11 @@ void jump(int n) { emit(iJmp, 0, n, 0, 0); }
 void jz(int n) {
     int c = rvalue();
     emit(iBz, 0, c, n, 0);
+}
+
+void jnz(int n) {
+    int c = rvalue();
+    emit(iBnz, 0, c, n, 0);
 }
 
 // ---------------------------------------------------------------- expressions
@@ -736,7 +760,7 @@ void assign() {
         emit(iMov, res, v1, 0, 0);
         lbl(l2);
         setVal(res, ty);
-    } else if (tok == '=' || tok == kAddEq || tok == kSubEq) {
+    } else if (tok == '=' || (tok >= kAddEq && tok <= kShrEq)) {
         op = tok;
         if (!lv) fatal("lvalue required");
         addr = vr;
@@ -747,7 +771,7 @@ void assign() {
         rhs = rvalue();
         rt = ty;
         if (op == '=') val = rhs;
-        else val = arithV(op == kAddEq ? '+' : '-', cur, t, rhs, rt);
+        else val = arithV(compoundOp(op), cur, t, rhs, rt);
         storeV(t, addr, val);
         setVal(val, t);
     }
@@ -843,11 +867,24 @@ void stmt() {
             stmt();
             lbl(l2);
         } else lbl(l1);
-    } else if (tok == kWhile || tok == kFor) {
+    } else if (tok == kWhile || tok == kFor || tok == kDo) {
         save = nsym;
         l1 = newLbl(); l2 = newLbl(); l3 = newLbl(); l4 = newLbl();
         oldBrk = brkLbl; oldCont = contLbl;
-        if (tok == kWhile) {
+        if (tok == kDo) {
+            // layout: l1: body; l3: cond; jnz l1; l2:
+            next();
+            lbl(l1);
+            brkLbl = l2; contLbl = l3;
+            stmt();
+            expect(kWhile);
+            lbl(l3);
+            expect('(');
+            expr();
+            expect(')');
+            expect(';');
+            jnz(l1);
+        } else if (tok == kWhile) {
             next();
             lbl(l1);
             condJump(l2);
@@ -1116,11 +1153,16 @@ void asmBin(int i) {
     char *r = "rax";
     int inHome = 0;
     if (cmpBr[i] == 1) {                 // only the flags are needed: the branch after this op is a jcc
-        loadR("rax", irA[i]);
-        if (immOk(op, b)) printf("\tcmp rax,%ld\n", kVal[b]);
+        char *lhs = regOf(irA[i]);
+        if (heldSet && irA[i] == heldVreg) lhs = 0;   // a forwarded operand is only in rax, not its register
+        if (!lhs) {
+            loadR("rax", irA[i]);
+            lhs = "rax";
+        }
+        if (immOk(op, b)) printf("\tcmp %s,%ld\n", lhs, kVal[b]);
         else {
             loadR("rcx", b);
-            ins("cmp rax,rcx");
+            printf("\tcmp %s,rcx\n", lhs);
         }
         return;
     }
@@ -1306,9 +1348,9 @@ void tmpUse(int v, int i, int blk, int calls) {
 }
 
 // counts the reads of each vreg of the function starting at op f
-void countUses(int f) {
+void countUses(int f, int n) {
     int i, j;
-    for (i = 0; i < curVregs; i++) useCnt[i] = 0;
+    for (i = 0; i < n; i++) useCnt[i] = 0;
     for (i = f + 1; irOp[i] != iFuncEnd; i++) {
         if (irOp[i] == 0) continue;
         if (readsA(i)) useCnt[irA[i]]++;
@@ -1325,7 +1367,7 @@ void asmFunc(int i) {
     curVregs = irK[i];
     curHomes = homeN;
     allocTemps(i, curVregs);
-    countUses(i);
+    countUses(i, curVregs);
     printf("\nif used _%s\n_%s:\n", symName[irA[i]], symName[irA[i]]);
     ins("push rbp");
     ins("mov rbp,rsp");
@@ -1749,6 +1791,41 @@ void promoteLocals(int f, int e, int n) {
     irK[f] = n + homeN;
 }
 
+// The nearest op before i that emits code: deleted ops and folded constants emit nothing.
+int prevEmit(int i, int f) {
+    int j = i - 1;
+    while (j > f && (irOp[j] == 0 || (irOp[j] == iConst && isK[irDst[j]]))) j--;
+    return j;
+}
+
+// A post-decrement used as a branch test (while (i--)) copies i, decrements it, and tests the copy. The copy
+// is zero exactly when the decremented value equals the decrement's addend a, so the test becomes a compare
+// of the decremented value with a right before the branch, which fuseCmpFunc then turns into a jcc.
+void cmpDecFunc(int f, int e) {
+    int br, q, m, t, h, k;
+    countUses(f, irK[f]);
+    for (br = f + 1; br < e; br++) {
+        if (irOp[br] != iBz && irOp[br] != iBnz) continue;
+        t = irA[br];
+        q = prevEmit(br, f);
+        if (q <= f || irOp[q] != iBin || (irK[q] != '+' && irK[q] != '-')) continue;
+        k = irB[q];
+        h = irDst[q];
+        if (irA[q] != h || !isK[k] || useCnt[k] != 1 || isK[t] || homeReg[t] >= 0 || useCnt[t] != 1) continue;
+        m = prevEmit(q, f);
+        if (m <= f || irOp[m] != iMov || irDst[m] != t || irA[m] != h) continue;
+        kVal[k] = irK[q] == '+' ? kVal[k] : -kVal[k];
+        irOp[br] = irOp[br] == iBz ? iBnz : iBz;   // the test is now "old == 0", so the sense flips
+        irOp[m] = iBin;                  // h = h + a
+        irK[m] = '+';
+        irDst[m] = h;
+        irA[m] = h;
+        irB[m] = k;
+        irK[q] = kEq;                    // t = h == a
+        irDst[q] = t;
+    }
+}
+
 // A comparison whose result is read only by the branch right after it is emitted as cmp + jcc. The compare
 // keeps its flags for the branch, which is the next op that emits code. The branch's k field holds the operator.
 void fuseCmpFunc(int f, int e, int n) {
@@ -1774,6 +1851,22 @@ void fuseCmpFunc(int f, int e, int n) {
     }
 }
 
+// A branch that skips over a jump (bz L1; jmp L2; L1:) becomes one branch on the opposite sense to L2, which
+// keeps a loop's back edge a single jcc. The jump is deleted.
+void invertBranchFunc(int f, int e) {
+    int i, j, k;
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] != iBz && irOp[i] != iBnz) continue;
+        j = nextLive(i);
+        if (j >= e || irOp[j] != iJmp) continue;
+        k = nextLive(j);
+        if (k >= e || irOp[k] != iLabel || irA[k] != irB[i]) continue;
+        irOp[i] = irOp[i] == iBz ? iBnz : iBz;
+        irB[i] = irA[j];
+        irOp[j] = 0;
+    }
+}
+
 // Optimizes function f in place: promotes locals, folds constants, removes dead code.
 void optimizeFunc(int f) {
     int e = f + 1, i;
@@ -1786,6 +1879,8 @@ void optimizeFunc(int f) {
     copyFunc(f, e, irK[f]);
     coalesceFunc(f, e, irK[f]);
     removeDead(f, e, irK[f]);
+    cmpDecFunc(f, e);
+    invertBranchFunc(f, e);
     fuseCmpFunc(f, e, irK[f]);
 }
 
