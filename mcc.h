@@ -55,17 +55,51 @@ int symVal[2000];    // enum value, local offset, global size in bytes
 int symArr[2000];
 int nsym;
 
-// ---- code generator state ----
+// ---- parser state ----
 int ty;        // type of the last expression
-int vk;        // where the value of the expression just parsed is (see "operand states" in mcc.c)
-long vVal;     // its offset, symbol number, constant or flag condition, depending on vk
-int owed;      // 1 while a "push rax" has been requested but not yet printed
+int lv;        // 1 if the last expression is an lvalue: the IR stack holds its address, not its value
 int labelCnt;
 int locOff;    // bytes of locals allocated in the current function
 int brkLbl;
 int contLbl;
 int argRegs[6];
 char *regName[10];
+
+// ---- intermediate representation ----
+// The parser emits IR for one function at a time; emitFunction turns it into FASM once the body is
+// parsed. The IR is for a stack machine: each op pops its operands and pushes its result, and a
+// statement leaves the stack as it found it. Ops take up to three operands, a, b and c.
+enum {
+    iPush,        // push the constant a
+    iAddrLocal,   // push the address of the local at rbp+a (a is negative)
+    iAddrGlobal,  // push the address of the global with symbol number a
+    iAddrStr,     // push the address of string label a; its bytes are strPool[b .. b+c-1] (a 0 byte follows them)
+    iLoad,        // pop an address, push the value of type a stored there
+    iStore,       // pop a value, pop an address, store the value as type a, push the value
+    iDup,         // [x] -> [x x]
+    iOver,        // [x y] -> [x y x]
+    iSwap,        // [x y] -> [y x]
+    iDrop,        // [x] -> []
+    iBin,         // pop right and left, push left <a> right; a is an operator token
+    iNeg,         // negate the top
+    iNot,         // bitwise complement of the top
+    iSext,        // sign-extend the top as type a
+    iLabel,       // label a
+    iJump,        // jump to label a
+    iJz,          // pop; jump to label a if it was zero
+    iJnz,         // pop; jump to label a if it was nonzero
+    iCall,        // call the function with symbol number a; b arguments are on the stack (first one deepest);
+                  // c is the return type; push the result
+    iRet,         // pop; return it
+    iParam        // store argument register b into the parameter at rbp+a
+};
+int irLen;
+int irOp[65536];
+long irA[65536];
+long irB[65536];
+long irC[65536];
+char strPool[262144];   // string literals; iAddrStr refers to them
+int strPoolLen;
 
 // ---- functions ----
 void fatal(char *msg);
@@ -75,57 +109,35 @@ int isDigit(int c);
 char *readFile(char *name);
 int addSym(char *name, int kind, int type, int val);
 int lookup(char *name);
+void initSyms();
 void directive();
 int esc(int c);
+int two(int c, int d, int t);
 void next();
 int sizeOf(int t);
 int isType(int t);
 int baseType();
 int stars(int t);
+void emit(int op, long a, long b, long c);
 char *rn(int r);
 char *sizeName(int s);
 char *loadOp(int s);
 char *aluName(int op);
-char *ccName(int cc);
-void flushPush();
-void pushLater();
-void lst(char *fmt, long a, long b, long c);
+char *cmpName(int op);
 void ins(char *s);
-void printMem(int k, long off);
-int newLbl();
-void lbl(int n);
-void jump(int n);
-void jcc(int cc, int n);
-void cmp0();
-void movRR(int dst, int src);
-void movImm(int r, long v);
-void pushR(int r);
-void popR(int r);
-void alu(char *op);
-void aluImm(char *op, long v);
-void setcc(int cc);
-void scaleReg(int r, int sz);
-void leaveRet();
-void load(int t);
-void store(int t);
-int isLval();
-void varLoad(int t, int k, long off, int r);
-void varStore(int t, int k, long off);
-void leaVar(int r, int k, long off);
-void toRcx();
-void toAddr();
-void rv();
-void jz(int n);
-int log2Exact(long v);
-int fold(int op, long a, long b);
-void divide();
-void arith(int op, int lt, int rt, int imm, long iv);
-void rightOp(int op, int lt, int rt);
-int prec(int t);
 void signExt(int t);
+void emitBin(int op);
+void emitCall(int id, int n, int rt);
+void emitOp(int i);
+void emitString(long label, long off, long len);
+void emitFunction(int id);
+int prec(int t);
+void rv();
+void scaleTop(int sz);
+void arithOp(int op, int lt, int rt);
+void incDec(int op, int post);
 void call(int id);
 void primary();
-void incDec(int op, int post);
 void postfixOps();
 void unary();
 void binary(int minPrec);
@@ -139,4 +151,3 @@ void enumDecl();
 void funcDecl(char *nm, int rt);
 void topLevel();
 void compileFile(char *path);
-void initSyms();

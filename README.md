@@ -40,7 +40,7 @@ Bootstrap stages:
 `make test` runs:
 
 1. the self-hosting check (`mcc1.asm` and `mcc2.asm` must be identical);
-2. the unit tests in `test.c` (about 330 checks: literals, operators, constant folding,
+2. the unit tests in `test.c` (about 330 checks: literals, operators, constant expressions,
    comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
    and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
    (`gcc -w -o t test.c`), which is how the expected values were validated;
@@ -59,9 +59,9 @@ chmod +x prog        # fasm does not set the executable bit
 ./prog
 ```
 
-The output is ordinary FASM source and worth reading. Locals are named (`[rbp+l_sum_32]`), jump
-labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates
-(`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
+The output is ordinary FASM source and worth reading. Locals are numeric offsets from `rbp`
+(`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are
+equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
 functions that nothing calls, including most of the runtime.
 
 `mcc` finds its runtime by reading `mcc.c` from the directory of its own executable, so keep
@@ -92,8 +92,8 @@ compound assignment other than `+=` and `-=`, string concatenation, `#define`, `
 
 Other behaviour to know about:
 
-- Single pass, no type checking. Pointer arithmetic is scaled; everything else is 64-bit, so `int`
-  arithmetic does not wrap at 32 bits.
+- Single pass over the source, no type checking. Pointer arithmetic is scaled; everything else is
+  64-bit, so `int` arithmetic does not wrap at 32 bits.
 - Functions must be declared (a prototype or a definition) before they are called; calling an
   undeclared function is an error. Declaring a function and never defining it is only reported by
   fasm when something calls it.
@@ -206,31 +206,33 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 
 ## How it works
 
-- **Single pass, no AST.** The parser emits code as it goes. Each expression is described by an
-  "operand state" (`vk`) that says where its value is, and code is only emitted once the value is
-  needed (`rv()` puts it in `rax`). The states are: in `rax`; an lvalue whose address is in `rax`;
-  a local variable; a global variable; a constant; or "in the flags" after a comparison.
-- **Cheap simple operands.** Because variables, constants and comparisons stay pending, `x + 5`
-  becomes `mov rax,[x]; add rax,5` with no push/pop, constant expressions fold at compile time,
-  `if (a < b)` becomes `cmp; jge`, and `a[i]` becomes one `lea` with a scaled index. `&&` and `||`
-  still go through the generic path.
+- **Two stages, no AST.** The parser turns each function into a list of IR instructions
+  (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass walks that list and prints FASM.
+  The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
+  the parser.
+- **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
+  are `iPush`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iLoad`, `iStore`, `iDup`, `iOver`, `iSwap`,
+  `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`, `iCall`, `iRet` and
+  `iParam`. Expressions are evaluated left to right, and `&&`/`||` short-circuit with `iJz`/`iJnz`.
+- **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
+  `rv()` emits `iLoad` to turn an address into a value. Assignment, `++`/`--` and compound
+  assignment use `iDup`, `iOver` and `iSwap` to keep the address for the store.
+- **Backend.** Scratch registers are `rax`, `rcx` and `rdx`, so the generated code pushes and pops
+  intermediate values on the machine stack. The backend does no optimisation: constants are not
+  folded, and there is no register allocation.
 - **Types** are small integers: base type 1..4 (`char`, `int`, `long`, `void`) plus 8 per level of
   pointer.
-- **Binary operators** use precedence climbing. If the right operand is not simple, the left
-  operand is pushed, the right one evaluated, and the two popped and combined.
-- **Calls** follow the System V convention (up to 6 register arguments). `rsp` is aligned to 16
-  around each call by saving it on the re-aligned stack.
+- **Calls** follow the System V convention (up to 6 register arguments). Arguments are pushed in
+  order, then popped into registers by `iCall`. `rsp` is aligned to 16 around each call by saving
+  it on the re-aligned stack.
 - **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
   popped back at the end of each scope.
-- **Output.** Instructions are printed as FASM source as they are generated. A function is
-  wrapped in `if used _name`, which makes FASM drop it when nothing refers to it (this is resolved
-  over several assembler passes, so a chain of unused functions disappears entirely). Frame sizes
-  are forward-referenced equates, string literals and globals are placed at the end with
-  `postpone`, and jumps use FASM's automatic short/near selection.
-- **Owed push.** When the left operand of a binary operator is in `rax`, the `push rax` that would
-  save it is only *owed*: it is printed if any instruction follows before it is cancelled. If the
-  right operand turns out to be a plain variable or constant, nothing is printed in between and
-  the push (and the matching pop) disappear.
+- **Strings.** Each function has its own string pool. The bytes are emitted with `postpone` inside
+  the function's `if used` block.
+- **Output.** A function is wrapped in `if used _name`, which makes FASM drop it when nothing refers
+  to it (this is resolved over several assembler passes, so a chain of unused functions disappears
+  entirely). Frame sizes are forward-referenced equates, and globals are placed at the end with
+  `postpone`. Jumps use FASM's automatic short/near selection.
 - **Executable layout.** One ELF segment is produced by FASM (`format ELF64 executable`); globals
   go in a separate zero-filled writable segment that takes no file space. The entry point is a
   small stub that calls `main(argc, argv)` and passes the result to `exit`.
