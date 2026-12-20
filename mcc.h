@@ -32,7 +32,7 @@ enum {
 enum { sKw, sGlobal, sLocal, sEnum, sFunc };
 
 // types: base type (1..4) + 8 per level of pointer, so t >= 8 means pointer
-enum { tChar = 1, tInt, tLong, tVoid };
+enum { tChar = 1, tLong, tVoid };
 
 // ---- lexer state ----
 char *src;

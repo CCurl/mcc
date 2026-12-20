@@ -315,7 +315,6 @@ void next() {
 int sizeOf(int t) {
     if (t >= 8) return 8;
     if (t == tChar) return 1;
-    if (t == tInt) return 8;
     if (t == tLong) return 8;
     return 1;
 }
@@ -325,8 +324,7 @@ int isType(int t) { return t == kInt || t == kChar || t == kLong || t == kVoid; 
 int baseType() {
     int t = 0;
     if (tok == kChar) t = tChar;
-    else if (tok == kInt) t = tInt;
-    else if (tok == kLong) t = tLong;
+    else if (tok == kInt || tok == kLong) t = tLong;
     else if (tok == kVoid) t = tVoid;
     else fatal("type expected");
     next();
@@ -399,7 +397,7 @@ int compoundOp(int t) {
 // Pointer arithmetic scales the integer operand by the size of the pointed-to type.
 int arithV(int op, int a, int lt, int b, int rt) {
     int d;
-    ty = (lt == tLong || rt == tLong) ? tLong : tInt;
+    ty = tLong;
     if (op == '+' || op == '-') {
         if (lt >= 8 && rt < 8) {
             b = scaleV(b, sizeOf(lt - 8));
@@ -414,7 +412,7 @@ int arithV(int op, int a, int lt, int b, int rt) {
         }
     }
     d = binV(op, a, b);
-    if (isCmp(op)) ty = tInt;
+    if (isCmp(op)) ty = tLong;
     return d;
 }
 
@@ -575,7 +573,7 @@ int call(int id) {
 void primary() {
     int id, n, i, a;
     if (tok == kNum) {
-        setVal(constV(tokVal), tInt);
+        setVal(constV(tokVal), tLong);
         next();
     } else if (tok == kStr) {
         if (strPoolLen + tokLen > strPoolMax) fatal("string data too big");
@@ -599,7 +597,7 @@ void primary() {
             a = call(id);
             setVal(a, ty);
         } else if (id < 0) fatal("undefined identifier");
-        else if (symKind[id] == sEnum) setVal(constV(symVal[id]), tInt);
+        else if (symKind[id] == sEnum) setVal(constV(symVal[id]), tLong);
         else if (symKind[id] == sFunc) fatal("function used as a value");
         else {
             if (symKind[id] == sLocal) a = addrLocal(symVal[id], symArr[id]);
@@ -653,7 +651,7 @@ void unary() {
         unary();
         a = rvalue();
         if (t == '!') {
-            setVal(unV('!', a), tInt);
+            setVal(unV('!', a), tLong);
         } else {
             setVal(unV(t, a), ty);
         }
@@ -728,7 +726,7 @@ void binary(int minPrec) {
             else emit(iBnz, 0, b, lend, 0);
             emit(iConst, res, op == kAnd, 0, 0);
             lbl(lend);
-            setVal(res, tInt);
+            setVal(res, tLong);
         } else {
             a = rvalue();
             lt = ty;
@@ -944,7 +942,7 @@ void enumDecl() {
     expect('{');
     while (tok != '}') {
         if (tok != kId) fatal("enumerator expected");
-        id = addSym(tokName, sEnum, tInt, 0);
+        id = addSym(tokName, sEnum, tLong, 0);
         next();
         if (tok == '=') {
             next();
