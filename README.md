@@ -83,11 +83,11 @@ that are declared but never defined are reported by fasm (`undefined symbol`).
 - **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
   `!`, unary `-`, `?:`, `=`, compound assignment (`+= -= *= /= %= &= |= ^= <<= >>=`), prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
   `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
-- **Preprocessor:** `#include "file"` is followed; every other `#` line is ignored.
+- **Preprocessor:** `#include "file"` is followed; `#define NAME <integer>` (optionally negative) defines a constant usable wherever an enum constant is; every other `#` line is ignored.
 
 Not supported: `struct`, `union`, `switch`, `goto`, `typedef`, `unsigned`, `float`/`double`,
 function pointers, initialised globals with non-literal values, array initialisers, `sizeof(expr)`, the comma operator,
-string concatenation, `#define`, `/* */` comments
+string concatenation, function-like or non-integer `#define`, `/* */` comments
 (use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
 (write `()`).
 

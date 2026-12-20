@@ -3,6 +3,10 @@
 int printf(char *fmt, ...);
 int strcmp(char *a, char *b);
 
+#define DEF_SZ 12345
+#define DEF_NEG -7
+#define DEF_BIG 5000000000
+
 int checks, failures;
 
 void check(long got, long want, char *what) {
@@ -37,6 +41,7 @@ int *gp;
 int gInit = 7, gNeg = -9;
 char gcInit = -3;
 long glInit = -5;
+char dbuf[DEF_SZ];
 int counter;
 
 int add(int a, int b) { return a + b; }
@@ -374,6 +379,10 @@ void testAssignment() {
     check(gInit + gNeg, -2, "global int initialiser");
     check(gcInit, -3, "global char initialiser");
     check(glInit * 2, -10, "global long initialiser");
+    check(DEF_SZ + DEF_NEG, 12338, "#define int constant");
+    check(DEF_BIG / 1000000, 5000, "#define 64-bit constant");
+    dbuf[DEF_SZ - 1] = 9;
+    check(dbuf[DEF_SZ - 1], 9, "#define array size");
     gInit++;
     check(gInit, 8, "rmw on initialised global");
     gi = 5;

@@ -171,9 +171,15 @@ int addSym(char *name, int kind, int type, int val) {
 
 int lookup(char *name) {
     int i;
-    for (i = nsym - 1; i >= 0; i--)
-        if (strcmp(symName[i], name) == 0) return i;
+    for (i = nsym - 1; i >= 0; i--) if (strcmp(symName[i], name) == 0) return i;
     return -1;
+}
+
+// drops a scope's symbols but keeps #defines read ahead while it was open
+void endScope(int save) {
+    int i, j = save;
+    for (i = save; i < nsym; i++) if (symKind[i] == sEnum) { symName[j] = symName[i]; symKind[j] = sEnum; symType[j] = symType[i]; symVal[j++] = symVal[i]; }
+    nsym = j;
 }
 
 void initSyms() {
@@ -217,6 +223,15 @@ void directive() {
             if (*src == '\n') line++;
             src++;
         }
+        while (*src && *src != '\n') src++;
+    } else if (!rtOnly && strncmp(src, "define ", 7) == 0) {
+        src += 7; next();
+        if (tok != kId) fatal("#define name expected");
+        strcpy(name, tokName);
+        next();
+        if ((n = tok == '-')) next();
+        if (tok != kNum) fatal("#define value must be a number");
+        addSym(name, sEnum, tLong, n ? -tokVal : tokVal);
         while (*src && *src != '\n') src++;
     } else {
         while (*src && *src != '\n') src++;
@@ -846,7 +861,7 @@ void compound() {
         stmt();
     }
     next();
-    nsym = save;
+    endScope(save);
 }
 
 void stmt() {
@@ -913,7 +928,7 @@ void stmt() {
         }
         lbl(l2);
         brkLbl = oldBrk; contLbl = oldCont;
-        nsym = save;
+        endScope(save);
     } else if (tok == kReturn) {
         next();
         v = -1;
@@ -980,7 +995,7 @@ void funcDecl(char *nm, int rt) {
     if (n > 6) fatal("too many parameters");
     if (tok == ';') {
         next();
-        nsym = save;
+        endScope(save);
         return;
     }
     start = emit(iFunc, 0, id, 0, 0);
@@ -1002,7 +1017,7 @@ void funcDecl(char *nm, int rt) {
         regPool[regPoolN++] = i;
     }
     regCnt[start] = regPoolN - regBase[start];
-    nsym = save;
+    endScope(save);
 }
 
 void topLevel() {
@@ -1955,7 +1970,7 @@ void emitProgram() {
     for (i = 0; i < nsym; i++)
         if (symKind[i] == sGlobal && symHasInit[i])
             printf("postpone { align 8\n_%s %s %ld }\n", symName[i], symVal[i] == 1 ? "db" : "dq", symInit[i]);
-        else if (symKind[i] == sGlobal) printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
+        else if (symKind[i] == sGlobal) printf("postpone { align 8\n_%s rb %ld }\n", symName[i], symVal[i]);
     // table usage, known only once the asm is generated
     printf("; table usage after asm generation\n");
     printf("; ir ops kept %d, removed by optimizer %d\n", live, irN - live);

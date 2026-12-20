@@ -56,7 +56,7 @@ int poolLen, strPoolLen;
 char *symName[symMax];
 int symKind[symMax];
 int symType[symMax];
-int symVal[symMax];    // enum value, local offset, global size in bytes
+int symVal[symMax];    // enum or #define value, local offset, global size in bytes
 int symArr[symMax];
 long symInit[symMax];  // initial value of a scalar global, if symHasInit is set
 int symHasInit[symMax];
