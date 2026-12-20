@@ -46,13 +46,17 @@ int line;
 int rtOnly;    // 1 while compiling just the runtime region of mcc.c
 
 // ---- symbol table (keywords, enum constants, globals, functions, then locals) ----
-char pool[131072];
-int poolLen;
-char *symName[2000];
-int symKind[2000];
-int symType[2000];
-int symVal[2000];    // enum value, local offset, global size in bytes
-int symArr[2000];
+// sizes of various tables
+enum { strPoolMax = 262144, poolMax = 131072, symMax = 2000 };
+
+char pool[poolMax];
+char strPool[strPoolMax];
+int poolLen, strPoolLen;
+char *symName[symMax];
+int symKind[symMax];
+int symType[symMax];
+int symVal[symMax];    // enum value, local offset, global size in bytes
+int symArr[symMax];
 int nsym;
 
 // ---- intermediate representation ----
@@ -81,41 +85,45 @@ enum {
     iData        // string data: label a, k bytes from strPool at offset b
 };
 
-int irOp[131072];
-int irDst[131072];
-long irA[131072];
-long irB[131072];
-int irK[131072];
-int irN;
-int irArg[65536];      // vregs of call arguments
-int irArgN;
-char strPool[262144];
-int strPoolLen;
-enum { irMax = 131072, irArgMax = 65536, strPoolMax = 262144 };
+enum { irMax = 65536, irArgMax = 16384 };
+int irOp[irMax], irDst[irMax];
+long irA[irMax], irB[irMax], irK[irMax];
+int irArg[irArgMax];      // vregs of call arguments
+int irN, irArgN;
+
+// The stack slots declared 'register' in each function. Set while the function is parsed (slotReg is
+// reused by the next function), and read back when the function is optimized. regBase/regCnt are
+// indexed by the function's iFunc op.
+enum { regPoolMax = 65536 };
+int regPool[regPoolMax];
+int regBase[irMax], regCnt[irMax];
+int regPoolN;
 
 // ---- optimizer tables, reused for each function (indexed by vreg) ----
-int defCnt[131072];  // number of ops that write the vreg
-int useCnt[131072];  // number of ops that read the vreg
-int lastDef[131072]; // position of the last op that writes the vreg, or -1
-int copyAt[131072];  // position of the mov that last set the vreg to a copy, or -1
-int isK[131072];     // 1 if the vreg is a constant with value kVal
-long kVal[131072];
+enum { opTblSz = 65536 };
+int defCnt[opTblSz];  // number of ops that write the vreg
+int useCnt[opTblSz];  // number of ops that read the vreg
+int lastDef[opTblSz]; // position of the last op that writes the vreg, or -1
+int copyAt[opTblSz];  // position of the mov that last set the vreg to a copy, or -1
+int isK[opTblSz];     // 1 if the vreg is a constant with value kVal
+long kVal[opTblSz];
 
 // ---- local promotion tables, indexed by vreg. A promoted local lives in a callee-saved register.
 // A local is named by its slot, -offset/8 (offsets are multiples of 8, so slot 1 is rbp-8).
-int isAddr[131072];   // 1 if the vreg is the address of a local (set by iAddrLocal)
-int addrSlot[131072]; // the slot of that local
-int isBad[131072];    // 1 if the address escapes: used other than by a load or store, or an array
-int okUse[131072];    // number of loads and stores that use the address
-int slotReg[16384];   // 1 if the local in this stack slot was declared 'register'
-int homeReg[131072];  // -1, or the callee-saved register index (0..4) this vreg lives in
-int offBad[16384];    // 1 if a slot's address escapes, so the slot must stay in memory
-int offUse[16384];    // loads and stores of a slot; -1 once the slot is promoted
-int tmpReg[131072];   // -1, or 0/1 for scratch register r10/r11 holding this block-local vreg
-int tmpDef[131072];   // position of the op that writes the vreg, -1 if unwritten, -2 if not eligible
-int tmpBlk[131072];   // basic block of that op
-int tmpCalls[131072]; // calls up to and including that op
-int tmpLast[131072];  // position of the last op that reads the vreg, or -1
+enum { vregTblSz = 65536, slotsSz = 16384 };
+int isAddr[vregTblSz];   // 1 if the vreg is the address of a local (set by iAddrLocal)
+int addrSlot[vregTblSz]; // the slot of that local
+int isBad[vregTblSz];    // 1 if the address escapes: used other than by a load or store, or an array
+int okUse[vregTblSz];    // number of loads and stores that use the address
+int slotReg[slotsSz];   // 1 if the local in this stack slot was declared 'register'
+int homeReg[vregTblSz];  // -1, or the callee-saved register index (0..4) this vreg lives in
+int offBad[slotsSz];    // 1 if a slot's address escapes, so the slot must stay in memory
+int offUse[slotsSz];    // loads and stores of a slot; -1 once the slot is promoted
+int tmpReg[opTblSz];   // -1, or 0/1 for scratch register r10/r11 holding this block-local vreg
+int tmpDef[opTblSz];   // position of the op that writes the vreg, -1 if unwritten, -2 if not eligible
+int tmpBlk[opTblSz];   // basic block of that op
+int tmpCalls[opTblSz]; // calls up to and including that op
+int tmpLast[opTblSz];  // position of the last op that reads the vreg, or -1
 int homeSlot[5];      // slots promoted in the current function
 int homeN;            // how many
 
@@ -195,6 +203,7 @@ void binary(int minPrec);
 void assign();
 void expr();
 void condJump(int target);
+int arraySize();
 void localDecl();
 void compound();
 void stmt();

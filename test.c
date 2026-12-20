@@ -31,6 +31,8 @@ long gl;
 int garr[8];
 char gbuf[16];
 long glarr[4];
+int genumArr[C];
+int gca, gcb[3], gcc;
 int *gp;
 int counter;
 
@@ -442,9 +444,15 @@ void testPointers() {
 
 void testArrays() {
     int a[8];
+    int enumArr[D];
+    int ca, cb[3], cc;
     char c[8];
     long l[4];
     int i, j;
+    enumArr[D - 1] = 7;
+    check(enumArr[10], 7, "local array sized by enum constant");
+    cb[2] = 4; ca = 1; cc = 2;
+    check(ca + cb[2] + cc, 7, "comma list mixing scalars and an array");
     for (i = 0; i < 8; i++) { a[i] = i * 3; c[i] = i + 60; }
     for (i = 0; i < 4; i++) l[i] = i * 100000;
     check(a[0], 0, "first");
@@ -626,6 +634,10 @@ void testFunctions() {
 }
 
 void testGlobals() {
+    gca = 1; gcb[2] = 4; gcc = 2;
+    check(gca + gcb[2] + gcc, 7, "global comma list mixing scalars and an array");
+    genumArr[C - 1] = 9;
+    check(genumArr[9], 9, "global array sized by enum constant");
     int i;
     gi = 0; gl = 0;
     check(gi, 0, "int global");

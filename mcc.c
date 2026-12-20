@@ -157,7 +157,7 @@ char *readFile(char *name) {
 }
 
 int addSym(char *name, int kind, int type, int val) {
-    if (nsym >= 2000 || poolLen + strlen(name) + 1 >= 131072) fatal("symbol table full");
+    if (nsym >= symMax || poolLen + strlen(name) + 1 >= poolMax) fatal("symbol table full");
     strcpy(pool + poolLen, name);
     symName[nsym] = pool + poolLen;
     poolLen += strlen(name) + 1;
@@ -690,6 +690,20 @@ void condJump(int target) {
     jz(target);
 }
 
+// an array size: an integer literal or an enum constant; consumes the closing ']'
+int arraySize() {
+    int n, id;
+    if (tok == kNum) n = tokVal;
+    else {
+        id = tok == kId ? lookup(tokName) : -1;
+        if (id < 0 || symKind[id] != sEnum) fatal("array size must be a constant");
+        n = symVal[id];
+    }
+    next();
+    expect(']');
+    return n;
+}
+
 void localDecl() {
     int reg = 0, bt, t, id, n, sz, addr, v;
     if (tok == kRegister) {
@@ -705,9 +719,7 @@ void localDecl() {
         sz = 8;
         if (tok == '[') {
             next();
-            n = tokVal;
-            expect(kNum);
-            expect(']');
+            n = arraySize();
             symArr[id] = 1;
             sz = (n * sizeOf(t) + 7) & ~7;
         }
@@ -840,7 +852,7 @@ void funcDecl(char *nm, int rt) {
     if (id < 0 || symKind[id] != sFunc) id = addSym(nm, sFunc, rt, 0);
     save = nsym;
     locOff = 0;
-    for (i = 0; i < 16384; i++) slotReg[i] = 0;
+    for (i = 0; i < slotsSz; i++) { slotReg[i] = 0; }
     next();
     while (tok != ')') {
         if (tok == kEllipsis) { next(); break; }
@@ -869,6 +881,13 @@ void funcDecl(char *nm, int rt) {
     emit(iFuncEnd, 0, 0, 0, 0);
     irB[start] = locOff;                // the back end needs these once the body is known
     irK[start] = nvreg;
+    regBase[start] = regPoolN;
+    for (i = 0; i < slotsSz; i++) {
+        if (!slotReg[i]) continue;
+        if (regPoolN >= regPoolMax) fatal("too many register locals");
+        regPool[regPoolN++] = i;
+    }
+    regCnt[start] = regPoolN - regBase[start];
     nsym = save;
 }
 
@@ -886,9 +905,7 @@ void topLevel() {
         n = 0;
         if (tok == '[') {
             next();
-            n = tokVal;
-            expect(kNum);
-            expect(']');
+            n = arraySize();
         }
         id = addSym(nm, sGlobal, t, (n > 0 ? n : 1) * sizeOf(t));
         symArr[id] = n > 0;
@@ -1400,14 +1417,14 @@ void promoteLocals(int f, int e, int n) {
         homeReg[i] = -1;
     }
     lim = irB[f] / 8 + 2;
-    if (lim > 16384) lim = 16384;
+    if (lim >= slotsSz) { fatal("frame too large"); }
     for (s = 0; s < lim; s++) {
         offBad[s] = 0;
         offUse[s] = 0;
     }
     homeN = 0;
     for (i = f + 1; i < e; i++) {
-        if (irOp[i] != iAddrLocal) continue;
+        if (irOp[i] != iAddrLocal) { continue; }
         isAddr[irDst[i]] = 1;
         addrSlot[irDst[i]] = -irA[i] / 8;
         if (irK[i]) offBad[-irA[i] / 8] = 1;   // an array
@@ -1472,8 +1489,10 @@ void promoteLocals(int f, int e, int n) {
 
 // Optimizes function f in place: promotes locals, folds constants, removes dead code.
 void optimizeFunc(int f) {
-    int e = f + 1;
+    int e = f + 1, i;
     while (irOp[e] != iFuncEnd) e++;
+    for (i = 0; i < slotsSz; i++) slotReg[i] = 0;
+    for (i = 0; i < regCnt[f]; i++) slotReg[regPool[regBase[f] + i]] = 1;
     promoteLocals(f, e, irK[f]);
     foldFunc(f, e, irK[f]);
     copyFunc(f, e, irK[f]);
@@ -1484,18 +1503,33 @@ void optimizeFunc(int f) {
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable. The runtime (top of
 // this file, in the same language) is compiled first, so no libc is needed.
 void emitProgram() {
-    int i;
-    printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
+    int i, nFunc = 0, live = 0, maxVregs = 0, homes = 0;
+    printf("format ELF64 executable 3\n");
+    // table usage, known once compilation is done (used/max)
+    for (i = 0; i < irN; i++) if (irOp[i] == iFunc) nFunc++;
+    printf("; table usage after compilation\n");
+    printf("; ir ops %d/%d, call args %d/%d\n", irN, irMax, irArgN, irArgMax);
+    printf("; symbols %d/%d, functions %d, labels %d\n", nsym, symMax, nFunc, labelCnt);
+    printf("; symbol names %d/%d bytes, string data %d/%d bytes\n", poolLen, poolMax, strPoolLen, strPoolMax);
+    printf("entry start\nsegment readable executable\n");
     printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
     // syscall(n, a, b, c) is the only code not written in C
     printf("if used _syscall\n_syscall:\n\tmov rax,rdi\n\tmov rdi,rsi\n\tmov rsi,rdx\n\tmov rdx,rcx\n\tsyscall\n\tret\nend if\n");
     for (i = 0; i < irN; i++) {
-        if (irOp[i] == iFunc) optimizeFunc(i);   // a function's tables are only valid while it is printed
-        if (irOp[i]) asmOp(i);
+        if (irOp[i] == iFunc) {                  // a function's tables are only valid while it is printed
+            optimizeFunc(i);
+            if (irK[i] > maxVregs) maxVregs = irK[i];
+            homes += homeN;
+        }
+        if (irOp[i]) { asmOp(i); live++; }
     }
     printf("postpone { segment readable writeable }\n");
     for (i = 0; i < nsym; i++)
         if (symKind[i] == sGlobal) printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
+    // table usage, known only once the asm is generated
+    printf("; table usage after asm generation\n");
+    printf("; ir ops kept %d, removed by optimizer %d\n", live, irN - live);
+    printf("; max vregs in a function %d/%d, promoted locals %d\n", maxVregs, vregTblSz, homes);
 }
 
 int main(int argc, char **argv) {
