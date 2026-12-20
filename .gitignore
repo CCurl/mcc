@@ -6,3 +6,4 @@ mcc
 bench
 test_mcc
 *.asm
+mxx
