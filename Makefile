@@ -43,4 +43,7 @@ test: mcc check
 clean:
 	rm -f mcc mcc0 mcc1 mcc1.asm mcc2.asm test.asm test_mcc t_err t_err.c t_err.txt t_small t_small.c t_small.asm
 
-.PHONY: all check test clean
+build: ./mcc $(SRC).c
+	./mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
+
+.PHONY: all check test clean build
