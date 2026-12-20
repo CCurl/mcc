@@ -1427,6 +1427,8 @@ int elidable(int i) {
     return forwardable(i) && useCnt[irDst[i]] == 1;
 }
 
+void asmRmw(int i) { printf("\tadd %s [rbp%d],%ld\n", sizeName(irK[i]), locAt[i], irB[i]); }
+
 void asmOp(int i) {
     int op = irOp[i];
     if (!(op == iConst && isK[irDst[i]])) {   // a folded constant emits nothing, so rax still holds its value
@@ -1467,6 +1469,7 @@ void asmOp(int i) {
     }
     else if (op == iLoad) asmLoad(i);
     else if (op == iStore) asmStore(i);
+    else if (op == iRmw) asmRmw(i);
     else if (op == iCall) asmCall(i);
     else if (op == iLabel) printf("L%ld:\n", irA[i]);
     else if (op == iJmp) {
@@ -1799,6 +1802,30 @@ int prevEmit(int i, int f) {
     return j;
 }
 
+// "x += k" and "x++" on a stack slot: a load, a constant add and a store of the same slot become one
+// add to memory. Only consecutive ops qualify, and the loaded and added values must have no other reader.
+void rmwFunc(int f, int e, int n) {
+    int i, q, r, k, d;
+    countUses(f, n);
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] != iStore || !isAddr[irA[i]] || homeOf(addrSlot[irA[i]]) >= 0) continue;
+        q = prevEmit(i, f);
+        if (q <= f || irOp[q] != iBin || (irK[q] != '+' && irK[q] != '-')) continue;
+        if (irDst[q] != irB[i] || useCnt[irB[i]] != 1) continue;
+        k = irB[q];
+        if (!isK[k] || kVal[k] < -2147483647 || kVal[k] > 2147483647) continue;
+        r = prevEmit(q, f);
+        if (r <= f || irOp[r] != iLoad || irA[r] != irA[i] || irK[r] != irK[i]) continue;
+        if (irDst[r] != irA[q] || useCnt[irA[q]] != 1) continue;
+        d = irK[q] == '+' ? kVal[k] : -kVal[k];
+        if (irK[i] == 1) d = d & 255;          // a byte is added to modulo 256
+        irOp[r] = iRmw;
+        irB[r] = d;
+        irOp[q] = 0;
+        irOp[i] = 0;
+    }
+}
+
 // A post-decrement used as a branch test (while (i--)) copies i, decrements it, and tests the copy. The copy
 // is zero exactly when the decremented value equals the decrement's addend a, so the test becomes a compare
 // of the decremented value with a right before the branch, which fuseCmpFunc then turns into a jcc.
@@ -1876,6 +1903,7 @@ void optimizeFunc(int f) {
     for (i = 0; i < regCnt[f]; i++) slotReg[regPool[regBase[f] + i]] = 1;
     promoteLocals(f, e, irK[f]);
     foldFunc(f, e, irK[f]);
+    rmwFunc(f, e, irK[f]);
     homeFwdFunc(f, e);
     copyFunc(f, e, irK[f]);
     coalesceFunc(f, e, irK[f]);

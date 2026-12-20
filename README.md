@@ -238,6 +238,9 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 - **Post-decrement tests.** `while (i--)` tests the copy of `i` taken before the decrement. That test is
   rewritten to compare the decremented value with the decrement's amount, so the loop tests `i` directly
   and needs no separate copy.
+- **Read-modify-write on stack slots.** A load, a constant `+`/`-`, and a store to the same unpromoted
+  local (`x++`, `x += k`) become one `add` to memory. The value must have no other reader, so a
+  postfix or assignment value that is used is left alone, and a byte slot wraps modulo 256.
 - **Branch over jump.** A conditional branch that skips a jump (`bz L1; jmp L2; L1:`) is inverted to a
   single branch to `L2`. A loop's back edge is then one `jcc`.
 - **Forwarding into promoted locals.** After `d = s` where `d` is a promoted local, later reads of `s` in

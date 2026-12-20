@@ -83,7 +83,8 @@ enum {
     iSpill,      // save parameter register a to rbp+b
     iFunc,       // start of function symbol a; b = locals bytes, k = vregs (set at the end)
     iFuncEnd,    // end of the function
-    iData        // string data: label a, k bytes from strPool at offset b
+    iData,       // string data: label a, k bytes from strPool at offset b
+    iRmw         // add the constant b to the k-byte local at locAt (no register operands)
 };
 
 enum { irMax = 65536, irArgMax = 16384 };
