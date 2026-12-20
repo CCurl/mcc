@@ -68,7 +68,7 @@ enum {
     iMov,        // dst = a
     iBin,        // dst = a <k> b                            (k is the operator token)
     iUn,         // dst = <k> a                              (k is '-', '~' or '!')
-    iSext,       // dst = a sign-extended from k bytes (1 or 4)
+    iSext,       // dst = a sign-extended from k bytes (only 1, for char)
     iAddrLocal,  // dst = address of the local at rbp+a
     iAddrGlobal, // dst = address of the global with symbol number a
     iStrAddr,    // dst = address of the string data labelled a

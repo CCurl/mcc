@@ -73,7 +73,7 @@ that are declared but never defined are reported by fasm (`undefined symbol`).
 
 ## The C subset
 
-- **Types:** `int` (4 bytes), `char` (1, signed), `long` (8), `void`, pointers of any depth,
+- **Types:** `int` (8 bytes, the same as `long`), `char` (1, signed), `long` (8), `void`, pointers of any depth,
   one-dimensional arrays (globals and locals).
 - **Declarations:** global and local variables (locals may have initialisers, and several
   declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,

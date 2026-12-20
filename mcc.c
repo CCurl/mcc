@@ -315,7 +315,7 @@ void next() {
 int sizeOf(int t) {
     if (t >= 8) return 8;
     if (t == tChar) return 1;
-    if (t == tInt) return 4;
+    if (t == tInt) return 8;
     if (t == tLong) return 8;
     return 1;
 }
@@ -438,10 +438,10 @@ int addrGlobal(int id) {
     return d;
 }
 
-// sign-extends a (of type t) when t is char or int; other types are already right
+// sign-extends a (of type t) when t is char; other types are already right
 int extV(int t, int a) {
     int d;
-    if (t != tChar && t != tInt) return a;
+    if (t != tChar) return a;
     d = newV();
     emit(iSext, d, a, 0, sizeOf(t));
     return d;
@@ -1045,8 +1045,8 @@ void compileFile(char *path) {
 // collide with an assembler keyword; each function is wrapped in "if used", so FASM drops the ones
 // nothing calls; string data and globals are placed at the end with 'postpone'.
 
-char *loadOp(int s) { return s == 1 ? "movsx" : s == 4 ? "movsxd" : "mov"; }
-char *sizeName(int s) { return s == 1 ? "byte" : s == 4 ? "dword" : "qword"; }
+char *loadOp(int s) { return s == 1 ? "movsx" : "mov"; }
+char *sizeName(int s) { return s == 1 ? "byte" : "qword"; }
 
 char *condName(int op) {                 // setcc suffix for a comparison operator
     if (op == '<') return "l";
@@ -1084,11 +1084,6 @@ char *regOf(int v) {
     if (homeReg[v] >= 0) return homeName(homeReg[v]);
     if (tmpReg[v] >= 0) return tmpName(tmpReg[v]);
     return 0;
-}
-
-char *dwordOf(int v) {          // 32-bit name of the register regOf(v) returns
-    if (homeReg[v] >= 0) return homeReg[v] == 0 ? "ebx" : homeReg[v] == 1 ? "r12d" : homeReg[v] == 2 ? "r13d" : homeReg[v] == 3 ? "r14d" : "r15d";
-    return tmpReg[v] == 0 ? "r10d" : "r11d";
 }
 
 // a vreg is read into reg: a constant as an immediate, a promoted local from its register, a block-local
@@ -1232,13 +1227,8 @@ void asmUn(int i) {
 }
 
 void asmSext(int i) {
-    if (irK[i] == 4 && regOf(irA[i]) && regOf(irDst[i])) {
-        printf("\tmovsxd %s,%s\n", regOf(irDst[i]), dwordOf(irA[i]));
-        return;
-    }
     loadR("rax", irA[i]);
-    if (irK[i] == 1) ins("movsx rax,al");
-    else ins("movsxd rax,eax");
+    ins("movsx rax,al");
     storeR(irDst[i], "rax");
 }
 
@@ -1253,7 +1243,7 @@ void asmLoad(int i) {
 }
 void asmStore(int i) {
     int s = irK[i];
-    char *r = s == 1 ? "al" : s == 4 ? "eax" : "rax";
+    char *r = s == 1 ? "al" : "rax";
     if (locAt[i]) {
         loadR("rax", irB[i]);
         printf("\tmov %s [rbp%d],%s\n", sizeName(s), locAt[i], r);
@@ -1776,8 +1766,7 @@ void promoteLocals(int f, int e, int n) {
         }
         else if (op == iLoad && isAddr[irA[i]] && homeOf(addrSlot[irA[i]]) >= 0) {
             irA[i] = n + homeOf(addrSlot[irA[i]]);
-            if (irK[i] == 8) irOp[i] = iMov;
-            else irOp[i] = iSext;
+            irOp[i] = irK[i] == 1 ? iSext : iMov;
         }
         else if (op == iStore && isAddr[irA[i]] && homeOf(addrSlot[irA[i]]) >= 0) {
             irDst[i] = n + homeOf(addrSlot[irA[i]]);

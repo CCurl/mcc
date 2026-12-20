@@ -84,7 +84,7 @@ void testLiterals() {
     check('\'', 39, "single quote");
     check('"', 34, "double quote");
     check(sizeof(char), 1, "sizeof char");
-    check(sizeof(int), 4, "sizeof int");
+    check(sizeof(int), 8, "sizeof int");
     check(sizeof(long), 8, "sizeof long");
     check(sizeof(char *), 8, "sizeof char *");
     check(sizeof(int **), 8, "sizeof int **");
@@ -215,7 +215,7 @@ void testFolding() {
     check(-5 % 2, -1, "fold negative %");
     check(7 >> 1, 3, "fold >> of odd");
     check(3 * 4 + 5 * 6, 42, "fold nested");
-    check(sizeof(int) * 4 + 1, 17, "fold sizeof");
+    check(sizeof(int) * 4 + 1, 33, "fold sizeof");
 }
 
 int fusedBranch(int a, int b) {
