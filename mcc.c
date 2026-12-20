@@ -496,7 +496,8 @@ int inlineEnd(int s) {
 
 // copies the body of function s (ops s+1..e-1) into the caller; av are the argument vregs
 int inlineCall(int s, int e, int av[], int n) {
-    int d, end, i, j, p, op, a, b, base;
+    int d, end, i, j, p, op, base;
+    long a, b;     // a constant operand may be wider than int
     if (locOff + irB[s] >= slotsSz * 8) fatal("frame too large");
     inlOff = locOff;
     locOff += irB[s];

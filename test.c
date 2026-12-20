@@ -413,6 +413,8 @@ void testAssignment() {
     for (k = 0; k < 40; k++) l += l;
     check(l >> 30, 1024, "long holds 64 bits");
     check(l / 1000000, 1099511, "long division");
+    check(2199023255552, 2199023255552, "decimal literal wider than int");
+    check(0x100000001, 4294967297, "hex literal wider than int");
     l += 5;
     l -= 3;
     check(l - (l >> 1 << 1), 0, "long += and -=");

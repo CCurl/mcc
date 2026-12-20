@@ -39,7 +39,7 @@ char *src;
 char *incStack[8];
 int incDepth;
 int tok;
-int tokVal;
+long tokVal;
 int tokLen;
 char tokName[64];
 char strBuf[4096];
