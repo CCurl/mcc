@@ -91,13 +91,12 @@ enum {
     iCall,        // call the function with symbol number a; b arguments are on the stack (first one deepest);
                   // c is the return type; push the result
     iRet,         // pop; return it
-    iParam        // store argument register b into the parameter at rbp+a
+    iParam,       // store argument register b into the parameter at rbp+a
+    iZZZ          // sentinel value to mark the end of the enum
 };
 int irLen;
-int irOp[65536];
-long irA[65536];
-long irB[65536];
-long irC[65536];
+int irOp[65536], irA[65536], irB[65536], irC[65536];
+char *irNames[21];
 char strPool[262144];   // string literals; iAddrStr refers to them
 int strPoolLen;
 

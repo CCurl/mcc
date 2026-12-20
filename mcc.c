@@ -472,18 +472,57 @@ void emitString(long label, long off, long len) {
 }
 
 // placeholder for IR-to-IR optimizations; runs on one function's IR before it is emitted
-void optimizeFunction() {
+int optimizeFunction() {
+    int numOptimized = 0;
+    return numOptimized;
+}
+
+void initIrNames() {
+    irNames[iPush] = "iPush";
+    irNames[iAddrLocal] = "iAddrLocal";
+    irNames[iAddrGlobal] = "iAddrGlobal";
+    irNames[iAddrStr] = "iAddrStr";
+    irNames[iLoad] = "iLoad";
+    irNames[iStore] = "iStore";
+    irNames[iDup] = "iDup";
+    irNames[iOver] = "iOver";
+    irNames[iSwap] = "iSwap";
+    irNames[iDrop] = "iDrop";
+    irNames[iBin] = "iBin";
+    irNames[iNeg] = "iNeg";
+    irNames[iNot] = "iNot";
+    irNames[iSext] = "iSext";
+    irNames[iLabel] = "iLabel";
+    irNames[iJump] = "iJump";
+    irNames[iJz] = "iJz";
+    irNames[iJnz] = "iJnz";
+    irNames[iCall] = "iCall";
+    irNames[iRet] = "iRet";
+    irNames[iParam] = "iParam";
+    irNames[iZZZ] = "iZZZ";
+}
+
+// Output IRs for analysis and debugging purposes
+void outputIRs(int id) {
+    int i;
+    printf("; _%s\n", symName[id], symName[id]);
+    for (i = 0; i < irLen; i++) {
+        char *irName = irNames[irOp[i]];
+        printf("; %d: %s %ld %ld %ld\n", i, irName, irA[i], irB[i], irC[i]);
+    }
 }
 
 void emitFunction(int id) {
+    outputIRs(id);
     int i;
     printf("if used _%s\n_%s:\n", symName[id], symName[id]);
     ins("push rbp");
     ins("mov rbp,rsp");
     printf("\tsub rsp,%d\n", (locOff + 15) & ~15);
-    for (i = 0; i < irLen; i++) emitOp(i);
-    for (i = 0; i < irLen; i++)
+    for (i = 0; i < irLen; i++) { emitOp(i); }
+    for (i = 0; i < irLen; i++) {
         if (irOp[i] == iAddrStr) emitString(irA[i], irB[i], irC[i]);
+    }
     printf("end if\n");
 }
 
@@ -995,7 +1034,7 @@ void funcDecl(char *nm, int rt) {
     compound();
     emit(iPush, 0, 0, 0);               // falling off the end returns 0
     emit(iRet, 0, 0, 0);
-    optimizeFunction();
+    while (optimizeFunction() > 0) {}
     emitFunction(id);
     nsym = save;
 }
@@ -1048,6 +1087,7 @@ int main(int argc, char **argv) {
     while (n > 0 && rtPath[n - 1] != '/') n--;
     strcpy(rtPath + n, "mcc.c");
     initSyms();
+    initIrNames();
     addSym("syscall", sFunc, tLong, 0);
     printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
     printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");

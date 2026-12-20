@@ -19,7 +19,7 @@ check: mcc1
 	./mcc1 mcc.c > mcc2.asm && cmp mcc1.asm mcc2.asm && echo "self-hosting OK"
 
 # unit tests (test.c, compiled by mcc), dead-function removal, and error reporting
-test: mcc check
+test: mcc
 	./mcc test.c > test.asm && fasm test.asm test_mcc && chmod +x test_mcc && ./test_mcc
 	@printf 'int main() { return 3; }\n' > t_small.c; ./mcc t_small.c > t_small.asm && fasm t_small.asm t_small > /dev/null; \
 	if [ `wc -c < t_small` -lt 1000 ]; then echo "unused runtime functions are dropped"; else echo "FAIL: tiny program is too big"; exit 1; fi

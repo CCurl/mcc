@@ -213,7 +213,9 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
   are `iPush`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iLoad`, `iStore`, `iDup`, `iOver`, `iSwap`,
   `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`, `iCall`, `iRet` and
-  `iParam`. Expressions are evaluated left to right, and `&&`/`||` short-circuit with `iJz`/`iJnz`.
+  `iParam`. Operators follow C precedence (the parser's precedence climbing), and operands are
+  pushed in source order, so `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||`
+  short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
   `rv()` emits `iLoad` to turn an address into a value. Assignment, `++`/`--` and compound
   assignment use `iDup`, `iOver` and `iSwap` to keep the address for the store.
