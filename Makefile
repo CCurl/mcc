@@ -3,7 +3,7 @@ all: mcc
 # stage0: mcc built by gcc; stage1: mcc compiled by stage0 and assembled by fasm (a libc-free
 # executable); stage2: mcc compiled by stage1. mcc looks for mcc.c (its runtime) next to itself.
 mcc0: mcc.c mcc.h
-	gcc -w -o $@ mcc.c
+	gcc -Wall -Wextra -fno-builtin -o $@ mcc.c
 
 mcc1.asm: mcc0
 	./mcc0 mcc.c > $@

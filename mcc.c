@@ -1,7 +1,7 @@
 // mcc.c - a tiny self-hosting C-subset compiler. See README.md for the supported subset.
 // mcc parses each function into three-address IR (declared in mcc.h), then writes FASM (flat
 // assembler) source for a standalone Linux x86-64 executable from that IR.
-// Bootstrap:  gcc -w -o mcc0 mcc.c   (mcc0 uses libc; the programs it compiles use the runtime below)
+// Bootstrap:  gcc -Wall -Wextra -fno-builtin -o mcc0 mcc.c   (mcc0 uses libc; the programs it compiles use the runtime below)
 //             ./mcc0 mcc.c > mcc1.asm && fasm mcc1.asm mcc1 && chmod +x mcc1
 // Use:        ./mcc prog.c > prog.asm && fasm prog.asm prog && chmod +x prog
 //
@@ -1859,12 +1859,12 @@ void cmpDecFunc(int f, int e) {
         if (m <= f || irOp[m] != iMov || irDst[m] != t || irA[m] != h) continue;
         kVal[k] = irK[q] == '+' ? kVal[k] : -kVal[k];
         irOp[br] = irOp[br] == iBz ? iBnz : iBz;   // the test is now "old == 0", so the sense flips
-        irOp[m] = iBin;                  // h = h + a
+        irOp[m] = iBin;
         irK[m] = '+';
         irDst[m] = h;
         irA[m] = h;
         irB[m] = k;
-        irK[q] = kEq;                    // t = h == a
+        irK[q] = kEq;
         irDst[q] = t;
     }
 }
