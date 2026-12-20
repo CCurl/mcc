@@ -8,8 +8,8 @@ the executable directly instead.)
 
 | File | Purpose |
 |------|---------|
-| `mcc.c` | the runtime (`printf`, `malloc`, syscalls, ...) followed by the compiler: lexer, parser (emits IR), FASM back end |
-| `mcc.h` | declarations: tokens, types, the IR, compiler state, prototypes, libc prototypes for gcc |
+| `mcc.c` | the runtime (`printf`, `malloc`, syscalls, ...) followed by the compiler |
+| `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes for gcc |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
 | `LICENSE` | MIT license |
@@ -59,11 +59,10 @@ chmod +x prog        # fasm does not set the executable bit
 ./prog
 ```
 
-The output is ordinary FASM source. Temporaries live in stack slots (`[rbp-16]`) unless they are
-block-local and held in `r10`/`r11`, `register` locals may be promoted to registers, and jump
-labels are `L12`, C functions and globals get a `_` prefix. Every function is wrapped in
-`if used _name ... end if`, so FASM leaves out functions that nothing calls, including most of the
-runtime.
+The output is ordinary FASM source and worth reading. Locals are named (`[rbp+l_sum_32]`), jump
+labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates
+(`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
+functions that nothing calls, including most of the runtime.
 
 `mcc` finds its runtime by reading `mcc.c` from the directory of its own executable, so keep
 `mcc.c` next to the `mcc` binary (or run it from that directory).
@@ -73,21 +72,21 @@ that are declared but never defined are reported by fasm (`undefined symbol`).
 
 ## The C subset
 
-- **Types:** `int` (8 bytes, the same as `long`), `char` (1, signed), `long` (8), `void`, pointers of any depth,
+- **Types:** `int` (4 bytes), `char` (1, signed), `long` (8), `void`, pointers of any depth,
   one-dimensional arrays (globals and locals).
-- **Declarations:** global and local variables (locals may have expression initialisers; globals may have
-  an integer-literal initialiser, optionally negated; several declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
+- **Declarations:** global and local variables (locals may have initialisers, and several
+  declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
   prototypes, `...` in prototypes.
-- **Statements:** `if`/`else`, `while`, `do`/`while`, `for` (including `for (int i = 0; ...)`), `break`,
+- **Statements:** `if`/`else`, `while`, `for` (including `for (int i = 0; ...)`), `break`,
   `continue`, `return`, blocks.
 - **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
-  `!`, unary `-`, `?:`, `=`, compound assignment (`+= -= *= /= %= &= |= ^= <<= >>=`), prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
+  `!`, unary `-`, `?:`, `=`, `+=`, `-=`, prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
   `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
-- **Preprocessor:** `#include "file"` is followed; `#define NAME <integer>` (optionally negative) defines a constant usable wherever an enum constant is; every other `#` line is ignored.
+- **Preprocessor:** `#include "file"` is followed; every other `#` line is ignored.
 
-Not supported: `struct`, `union`, `switch`, `goto`, `typedef`, `unsigned`, `float`/`double`,
-function pointers, initialised globals with non-literal values, array initialisers, `sizeof(expr)`, the comma operator,
-string concatenation, function-like or non-integer `#define`, `/* */` comments
+Not supported: `struct`, `union`, `switch`, `do`, `goto`, `typedef`, `unsigned`, `float`/`double`,
+function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
+compound assignment other than `+=` and `-=`, string concatenation, `#define`, `/* */` comments
 (use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
 (write `()`).
 
@@ -132,7 +131,6 @@ stmt         ::= block
                | ";"
                | "if" "(" expr ")" stmt [ "else" stmt ]
                | "while" "(" expr ")" stmt
-               | "do" stmt "while" "(" expr ")" ";"
                | "for" "(" ( local-decl | expr ";" ) expr ";" expr ")" stmt
                | "return" [ expr ] ";"
                | "break" ";"
@@ -144,7 +142,7 @@ local-var    ::= { "*" } ID [ "[" NUM "]" ] [ "=" assign ]            no initial
 
 expr         ::= assign
 assign       ::= binary [ "?" assign ":" assign
-                        | ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" ) assign ]
+                        | ( "=" | "+=" | "-=" ) assign ]
 
 binary       ::= or
 or           ::= and   { "||" and }
@@ -182,9 +180,9 @@ comment  ::= "//" up to the end of the line
 directive::= "#include" '"' file '"'  |  "#" anything else, which is ignored
 ```
 
-The keywords are `if else while do for return break continue int char long void enum sizeof`.
+The keywords are `if else while for return break continue int char long void enum sizeof`.
 Operators and punctuation: `+ - * / % & | ^ ~ ! < > = ? : , ; ( ) [ ] { }`, `== != <= >= && ||`,
-`<< >> ++ -- += -= *= /= %= &= |= ^= <<= >>=` and `...`.
+`<< >> ++ -- += -=` and `...`.
 
 What the grammar does not say (these are checked later and reported as errors): the left side of an
 assignment, `++`, `--` and `&` must be an lvalue; `*` and `[]` need a pointer; calls need a
@@ -208,64 +206,31 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 
 ## How it works
 
-- **Two stages, no AST.** The parser builds three-address IR for each function as it reads it
-  (operations are listed in `mcc.h`, with values held in numbered virtual registers). A separate
-  back end then prints FASM for the whole program. The parser never prints assembly, so the IR is the
-  place to add optimisations or another target.
-- **Lvalues.** An expression that names a variable yields the address of the variable, and a load
-  is emitted only when its value is needed. `&&` and `||` short-circuit with branches on the IR.
+- **Single pass, no AST.** The parser emits code as it goes. Each expression is described by an
+  "operand state" (`vk`) that says where its value is, and code is only emitted once the value is
+  needed (`rv()` puts it in `rax`). The states are: in `rax`; an lvalue whose address is in `rax`;
+  a local variable; a global variable; a constant; or "in the flags" after a comparison.
+- **Cheap simple operands.** Because variables, constants and comparisons stay pending, `x + 5`
+  becomes `mov rax,[x]; add rax,5` with no push/pop, constant expressions fold at compile time,
+  `if (a < b)` becomes `cmp; jge`, and `a[i]` becomes one `lea` with a scaled index. `&&` and `||`
+  still go through the generic path.
 - **Types** are small integers: base type 1..4 (`char`, `int`, `long`, `void`) plus 8 per level of
   pointer.
-- **Binary operators** use precedence climbing. Each operand becomes a virtual register, and one IR
-  operation combines them.
-- **Optimizer.** Before the back end runs, each function's IR is rewritten in place. Constants are
-  folded, branches on constants are resolved, unreachable code is dropped, and pure operations whose
-  results are never read are removed. A vreg counts as a constant only if exactly one op writes it, so
-  the results of `&&`, `||` and `?:` (written on several paths) are never folded. Division and modulus
-  are not folded or removed when they could trap.
-- **Inlining.** A call to an already-defined function of at most 40 IR ops (and without string data) is
-  replaced by a copy of its IR. The copy's vregs, labels and locals are renumbered into the caller, the
-  arguments are stored into the copied parameter slots, and each `return` jumps to the end of the copy.
-  Recursive calls are not inlined, since the callee is not complete when they are parsed.
-- **Local promotion.** Up to five scalar locals declared `register` are moved into the callee-saved
-  registers `rbx`, `r12`-`r15`. Other locals, arrays, and locals whose address escapes stay in
-  memory. Promoted locals are saved and restored in the prologue and epilogue.
-- **Block-local temporaries.** A temporary written once and read later in the same basic block, with
-  no call in between, lives in the scratch register `r10` or `r11` instead of a stack slot. Others
-  keep their slot.
-- **Compare and branch.** A comparison whose result is read only by the branch right after it is emitted as
-  `cmp` followed by a `jcc`, with no `setcc` and no bool in a register.
-- **Post-decrement tests.** `while (i--)` tests the copy of `i` taken before the decrement. That test is
-  rewritten to compare the decremented value with the decrement's amount, so the loop tests `i` directly
-  and needs no separate copy.
-- **Read-modify-write.** A load, a constant `+`/`-`, and a store to the same unpromoted local or global
-  (`x++`, `x += k`) become one `add` to memory. The value must have no other reader, so a
-  postfix or assignment value that is used is left alone, and a byte slot wraps modulo 256.
-- **Branch over jump.** A conditional branch that skips a jump (`bz L1; jmp L2; L1:`) is inverted to a
-  single branch to `L2`. A loop's back edge is then one `jcc`.
-- **Forwarding into promoted locals.** After `d = s` where `d` is a promoted local, later reads of `s` in
-  the same block read `d` until either is written. Copies into promoted locals are not propagated
-  backwards. Register-to-register `+`/`-` of a constant is emitted as `lea`, and a branch on a register
-  is emitted as `test reg,reg`. Multiplication by a constant uses `shl` for powers of two and
-  `imul rax,rax,imm32` for other 32-bit constants; shifts by a constant 0–63 use `shl`/`sar` with an
-  immediate count.
-- **Jump and temporary elision.** A `jmp` to the label that immediately follows is dropped. A temporary
-  whose next reader (skipping folded constants, which emit nothing) reads it once, and loads it into `rax`
-  first, is not reloaded: `rax` still holds the value. This covers constants, copies, arithmetic, loads,
-  and the address of a local, global, or string. If it has no other reader, it is not stored to its
-  stack slot either.
-- **Back end.** Other temporaries still live in stack slots, and every operation loads its operands into
-  registers, computes, and stores the result back. A load or store of a local that stays in memory
-  addresses it directly (`[rbp-8]`), so the address is not computed. Constants that fit in 32 bits are emitted as
-  immediates, and `inc`/`dec` are used for `±1`. Sub-word locals are sign-extended when loaded.
+- **Binary operators** use precedence climbing. If the right operand is not simple, the left
+  operand is pushed, the right one evaluated, and the two popped and combined.
 - **Calls** follow the System V convention (up to 6 register arguments). `rsp` is aligned to 16
   around each call by saving it on the re-aligned stack.
 - **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
   popped back at the end of each scope.
-- **Output.** A function is wrapped in `if used _name`, which makes FASM drop it when nothing refers
-  to it (this is resolved over several assembler passes, so a chain of unused functions disappears
-  entirely). String literals and globals are placed at the end with `postpone`, and jumps use
-  FASM's automatic short/near selection.
+- **Output.** Instructions are printed as FASM source as they are generated. A function is
+  wrapped in `if used _name`, which makes FASM drop it when nothing refers to it (this is resolved
+  over several assembler passes, so a chain of unused functions disappears entirely). Frame sizes
+  are forward-referenced equates, string literals and globals are placed at the end with
+  `postpone`, and jumps use FASM's automatic short/near selection.
+- **Owed push.** When the left operand of a binary operator is in `rax`, the `push rax` that would
+  save it is only *owed*: it is printed if any instruction follows before it is cancelled. If the
+  right operand turns out to be a plain variable or constant, nothing is printed in between and
+  the push (and the matching pop) disappear.
 - **Executable layout.** One ELF segment is produced by FASM (`format ELF64 executable`); globals
   go in a separate zero-filled writable segment that takes no file space. The entry point is a
   small stub that calls `main(argc, argv)` and passes the result to `exit`.

@@ -3,10 +3,6 @@
 int printf(char *fmt, ...);
 int strcmp(char *a, char *b);
 
-#define DEF_SZ 12345
-#define DEF_NEG -7
-#define DEF_BIG 5000000000
-
 int checks, failures;
 
 void check(long got, long want, char *what) {
@@ -35,13 +31,7 @@ long gl;
 int garr[8];
 char gbuf[16];
 long glarr[4];
-int genumArr[C];
-int gca, gcb[3], gcc;
 int *gp;
-int gInit = 7, gNeg = -9;
-char gcInit = -3;
-long glInit = -5;
-char dbuf[DEF_SZ];
 int counter;
 
 int add(int a, int b) { return a + b; }
@@ -92,7 +82,7 @@ void testLiterals() {
     check('\'', 39, "single quote");
     check('"', 34, "double quote");
     check(sizeof(char), 1, "sizeof char");
-    check(sizeof(int), 8, "sizeof int");
+    check(sizeof(int), 4, "sizeof int");
     check(sizeof(long), 8, "sizeof long");
     check(sizeof(char *), 8, "sizeof char *");
     check(sizeof(int **), 8, "sizeof int **");
@@ -223,52 +213,10 @@ void testFolding() {
     check(-5 % 2, -1, "fold negative %");
     check(7 >> 1, 3, "fold >> of odd");
     check(3 * 4 + 5 * 6, 42, "fold nested");
-    check(sizeof(int) * 4 + 1, 33, "fold sizeof");
-}
-
-int fusedBranch(int a, int b) {
-    int r = 0;
-    if (a < b) r = r + 1;
-    if (a >= b) r = r + 2;
-    if (!(a == b)) r = r + 4;
-    return r;
-}
-
-int bigBranch(long a) {
-    if (a == 5000000000) return 2;
-    if (a < 5000000000) return 1;
-    return 0;
-}
-
-void testConstMulShift() {
-    long x = -7;
-    long y = 13;
-    int n = 3;
-    check(y * 8, 104, "multiply by 8");
-    check(y * 1, 13, "multiply by 1");
-    check(y * 0, 0, "multiply by 0");
-    check(y * 6, 78, "multiply by 6");
-    check(y * -3, -39, "multiply by -3");
-    check((y * 2147483647) / 2147483647, 13, "multiply by the largest immediate");
-    check(y << 3, 104, "shift left by a constant");
-    check(x >> 2, -2, "arithmetic shift right by a constant");
-    check(y << n, 104, "shift left by a variable");
-    check(x >> n, -1, "arithmetic shift right by a variable");
+    check(sizeof(int) * 4 + 1, 17, "fold sizeof");
 }
 
 void testComparisons() {
-    check(fusedBranch(1, 2), 5, "fused branch 1 < 2");
-    check(fusedBranch(2, 2), 2, "fused branch 2 == 2");
-    check(fusedBranch(3, 2), 6, "fused branch 3 > 2");
-    check(bigBranch(4999999999), 1, "branch on a constant too big for an immediate");
-    check(bigBranch(5000000000), 2, "branch on a constant too big for an immediate, equal");
-    {
-        int a = 1;
-        int b = 2;
-        int t = a < b;
-        check(t + (a < b), 2, "comparison used as a value and in a branch");
-        if (t) check(t, 1, "branch on a comparison stored in a variable");
-    }
     check(relValue(1, 2), 37, "relations 1 < 2");
     check(relValue(2, 1), 42, "relations 2 > 1");
     check(relValue(3, 3), 28, "relations 3 == 3");
@@ -357,74 +305,14 @@ void testTernary() {
 void testAssignment() {
     int i = 5, j;
     char c = 'a';
-    long l = 1, m;
+    long l = 1;
     int k;
-    int rx = 10, ry, rz;
-    char rc = 250;
-    long rl = 5;
     i = 7;
     check(i, 7, "assign");
-    rx++;
-    rx += 4;
-    rx -= 2;
-    check(rx, 13, "rmw int local");
-    rc += 10;
-    check(rc, 4, "rmw char local wraps");
-    rl -= 7;
-    check(rl, -2, "rmw long local");
-    ry = rx++;
-    check(ry * 100 + rx, 1314, "rmw postfix value kept");
-    rz = (rx += 1);
-    check(rz * 100 + rx, 1515, "rmw compound value kept");
-    check(gInit + gNeg, -2, "global int initialiser");
-    check(gcInit, -3, "global char initialiser");
-    check(glInit * 2, -10, "global long initialiser");
-    check(DEF_SZ + DEF_NEG, 12338, "#define int constant");
-    check(DEF_BIG / 1000000, 5000, "#define 64-bit constant");
-    dbuf[DEF_SZ - 1] = 9;
-    check(dbuf[DEF_SZ - 1], 9, "#define array size");
-    gInit++;
-    check(gInit, 8, "rmw on initialised global");
-    gi = 5;
-    gi++;
-    gi += 3;
-    check(gi, 9, "rmw int global");
-    gc = 250;
-    gc += 10;
-    check(gc, 4, "rmw char global wraps");
-    gl = 5;
-    gl -= 7;
-    check(gl, -2, "rmw long global");
-    gi = 3;
-    ry = gi++;
-    check(ry * 100 + gi, 304, "rmw global postfix value kept");
-    gi = 0;
     i += 3;
     check(i, 10, "+=");
     i -= 4;
     check(i, 6, "-=");
-    i *= 5;
-    check(i, 30, "*=");
-    i /= 4;
-    check(i, 7, "/=");
-    i %= 4;
-    check(i, 3, "%=");
-    i <<= 3;
-    check(i, 24, "<<=");
-    i >>= 2;
-    check(i, 6, ">>=");
-    i &= 3;
-    check(i, 2, "&=");
-    i |= 5;
-    check(i, 7, "|=");
-    i ^= 2;
-    check(i, 5, "^=");
-    m = 2;
-    m <<= 40;
-    check(m >> 40, 2, "<<= on long");
-    i = 3;
-    i = i *= 2;
-    check(i, 6, "compound assignment as an expression");
     i = j = 9;
     check(i + j, 18, "chained assignment");
     check((i = 3) + 1, 4, "assignment as an expression");
@@ -459,8 +347,6 @@ void testAssignment() {
     for (k = 0; k < 40; k++) l += l;
     check(l >> 30, 1024, "long holds 64 bits");
     check(l / 1000000, 1099511, "long division");
-    check(2199023255552, 2199023255552, "decimal literal wider than int");
-    check(0x100000001, 4294967297, "hex literal wider than int");
     l += 5;
     l -= 3;
     check(l - (l >> 1 << 1), 0, "long += and -=");
@@ -556,15 +442,9 @@ void testPointers() {
 
 void testArrays() {
     int a[8];
-    int enumArr[D];
-    int ca, cb[3], cc;
     char c[8];
     long l[4];
     int i, j;
-    enumArr[D - 1] = 7;
-    check(enumArr[10], 7, "local array sized by enum constant");
-    cb[2] = 4; ca = 1; cc = 2;
-    check(ca + cb[2] + cc, 7, "comma list mixing scalars and an array");
     for (i = 0; i < 8; i++) { a[i] = i * 3; c[i] = i + 60; }
     for (i = 0; i < 4; i++) l[i] = i * 100000;
     check(a[0], 0, "first");
@@ -637,15 +517,6 @@ void testControl() {
         n += i;
     }
     check(n, 5 + 6 + 7 + 8, "while with continue and break");
-    i = 0; n = 0;
-    do { i++; n += i; } while (i < 0);
-    check(n, 1, "do runs its body once");
-    i = 0; n = 0;
-    do { i++; if (i < 3) continue; n += i; } while (i < 6);
-    check(n, 3 + 4 + 5 + 6, "do with continue goes to the condition");
-    i = 0;
-    do { i++; if (i == 4) break; } while (1);
-    check(i, 4, "do with break");
     n = 0;
     for (i = 0; i < 10; i++) n += i;
     check(n, 45, "for");
@@ -755,10 +626,6 @@ void testFunctions() {
 }
 
 void testGlobals() {
-    gca = 1; gcb[2] = 4; gcc = 2;
-    check(gca + gcb[2] + gcc, 7, "global comma list mixing scalars and an array");
-    genumArr[C - 1] = 9;
-    check(genumArr[9], 9, "global array sized by enum constant");
     int i;
     gi = 0; gl = 0;
     check(gi, 0, "int global");
@@ -782,86 +649,6 @@ void testMain(int argc, char **argv) {
     check(argv[0][0] != 0, 1, "argv[0]");
 }
 
-void testRegister() {
-    register int i, s, a, b;
-    register char c;
-    int x, *p;
-    register int k;
-    s = 0;
-    i = 5;
-    while (i--) s++;
-    check(s, 5, "register counting loop");
-    check(i, -1, "register decrement past zero");
-    c = -1;
-    check(c, -1, "register char sign-extends");
-    s = 0;
-    for (register int j = 0; j < 3; j++) s += j;
-    check(s, 3, "register in for-init");
-    x = 3;
-    p = &x;
-    *p = 7;
-    check(x, 7, "register local whose address is taken stays in memory");
-    k = 2;
-    check(k, 2, "register local after address-taken local");
-    a = 5;
-    b = a;
-    a = a - 1;
-    check(b, 5, "copy keeps the value from before its source changed");
-    check(a, 4, "register local updated after a copy");
-}
-
-void testLong() {
-    long l, big;
-    int i;
-    long *lp;
-    check(sizeof(long), 8, "sizeof long");
-    big = 65536;
-    big = big * 65536;                          // 2^32, beyond the int range
-    check(big, mul(65536, 65536), "long multiply past 32 bits");
-    l = 1;
-    l = l << 40;
-    check(l > big, 1, "long shift past 32 bits");
-    i = 5;
-    l = big + i;
-    check(l - big, 5, "int added to long keeps the long value");
-    check(l > i, 1, "long compared with int");
-    l = 0;
-    l = l - 1;
-    check(l, -1, "long negative");
-    lp = &glarr[3];
-    check(lp - glarr, 3, "pointer difference of long pointers");
-    check((lp - glarr) * 1073741824 / 1073741824, 3, "pointer difference has type long");
-    check(mul(big, 2) / big, 2, "long argument and return value");
-}
-
-int inMax(int a, int b) {
-    if (a > b) return a;
-    return b;
-}
-
-int inBump(int *p) { *p = *p + 1; return *p; }
-
-int inFact(int n) {
-    if (n < 2) return 1;
-    return n * inFact(n - 1);
-}
-
-int inReg(int a) {
-    register int t;
-    t = a * 2;
-    return t + 1;
-}
-
-void testInline() {
-    int v, r;
-    check(inMax(2, 5) + inMax(7, 1) * 10, 75, "inlined function with two returns, called twice");
-    v = 3;
-    r = inBump(&v);
-    check(r + v, 8, "inlined pointer parameter");
-    check(inFact(4), 24, "recursive function is called, not inlined");
-    check(inReg(3) + inReg(4), 16, "inlined register local");
-}
-
 int main(int argc, char **argv) {
     testLiterals();
     testStrings();
@@ -869,7 +656,6 @@ int main(int argc, char **argv) {
     testOperators();
     testFolding();
     testComparisons();
-    testConstMulShift();
     testLogic();
     testTernary();
     testAssignment();
@@ -880,9 +666,6 @@ int main(int argc, char **argv) {
     testScopes();
     testFunctions();
     testGlobals();
-    testRegister();
-    testInline();
-    testLong();
     testMain(argc, argv);
     if (failures) printf("%d of %d checks FAILED\n", failures, checks);
     else printf("all %d checks passed\n", checks);
