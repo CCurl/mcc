@@ -1367,12 +1367,14 @@ int readsOf(int i, int v) {
 // writes rax, so rax still holds the value when that op starts
 int forwardable(int i) {
     int op = irOp[i], v = irDst[i], j, rd;
-    if (op != iConst && op != iMov && op != iBin && op != iUn && op != iSext && op != iLoad) return 0;
+    if (op != iConst && op != iMov && op != iBin && op != iUn && op != iSext && op != iLoad
+        && op != iAddrLocal && op != iAddrGlobal && op != iStrAddr) return 0;
     if (isK[v] || homeReg[v] >= 0 || cmpBr[i] == 1) return 0;
     j = nextReader(i);
     rd = irOp[j];
     if (readsOf(j, v) != 1) return 0;
     if (rd == iStore) return 1;
+    if (rd == iRet) return 1;
     if (rd == iLoad) return !locAt[j] && irA[j] == v;
     return (rd == iBin || rd == iUn || rd == iSext || rd == iMov) && irA[j] == v;
 }

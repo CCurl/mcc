@@ -242,7 +242,8 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   immediate count.
 - **Jump and temporary elision.** A `jmp` to the label that immediately follows is dropped. A temporary
   whose next reader (skipping folded constants, which emit nothing) reads it once, and loads it into `rax`
-  first, is not reloaded: `rax` still holds the value. If it has no other reader, it is not stored to its
+  first, is not reloaded: `rax` still holds the value. This covers constants, copies, arithmetic, loads,
+  and the address of a local, global, or string. If it has no other reader, it is not stored to its
   stack slot either.
 - **Back end.** Other temporaries still live in stack slots, and every operation loads its operands into
   registers, computes, and stores the result back. A load or store of a local that stays in memory
