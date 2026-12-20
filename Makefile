@@ -24,7 +24,7 @@ test: mcc check
 	@printf 'int main() { return 3; }\n' > t_small.c; ./mcc t_small.c > t_small.asm && fasm t_small.asm t_small > /dev/null; \
 	if [ `wc -c < t_small` -lt 1000 ]; then echo "unused runtime functions are dropped"; else echo "FAIL: tiny program is too big"; exit 1; fi
 	@printf 'void f1() { register int i; i = 5; while (i--); }\nvoid main() { f1(); }\n' > t_reg.c; \
-	if ./mcc t_reg.c | grep -q 'dec rbx'; then echo "register locals in earlier functions are promoted"; else echo "FAIL: register local in an earlier function is not promoted"; rm -f t_reg.c t_small.c t_small.asm t_small; exit 1; fi; rm -f t_reg.c
+	if ./mcc t_reg.c | grep -q 'rbx'; then echo "register locals in earlier functions are promoted"; else echo "FAIL: register local in an earlier function is not promoted"; rm -f t_reg.c t_small.c t_small.asm t_small; exit 1; fi; rm -f t_reg.c
 	@fail=0; \
 	expect() { printf '%s\n' "$$1" > t_err.c; ./mcc t_err.c > /dev/null 2> t_err.txt; \
 	  if [ $$? -ne 1 ] || ! grep -q "$$2" t_err.txt; then echo "FAIL: expected '$$2' for: $$1"; fail=1; fi; }; \

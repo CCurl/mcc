@@ -99,6 +99,16 @@ int regPool[regPoolMax];
 int regBase[irMax], regCnt[irMax];
 int regPoolN;
 
+// For a load or store of a local that stays in memory: the local's rbp offset (0 otherwise). Such an op
+// addresses the local directly, so it does not read its address vreg.
+int locAt[irMax];
+int cmpBr[irMax];                        // 1: a compare whose branch is emitted with it, 2: that branch
+
+// For inlining: the labels of each function body are labFirst..labLast (indexed by its iFunc op), and
+// symFn is the iFunc index + 1 of a function once its body is complete (0 until then).
+int labFirst[irMax], labLast[irMax];
+int symFn[symMax];
+
 // ---- optimizer tables, reused for each function (indexed by vreg) ----
 enum { opTblSz = 65536 };
 int defCnt[opTblSz];  // number of ops that write the vreg
@@ -140,6 +150,13 @@ int argRegs[6];
 char *regName[10];
 int curLoc;    // back end: locals bytes of the function being printed
 int curVregs;  // back end: vregs of that function, including the homes
+int raxSet;    // rax holds raxVreg, because the op before it skipped that vreg's store
+int raxVreg;
+int heldSet;   // the same, as seen by the current op
+int heldVreg;
+int elideSet;  // the current op's result is not stored: the next op reads it from rax
+int elideVreg;
+int fwdSet;    // the current op's result is in rax when it ends, and the next op reads it from rax first
 int curHomes;  // back end: how many of those vregs are homes (promoted locals)
 
 // ---- functions ----

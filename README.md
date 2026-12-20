@@ -222,14 +222,31 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   results are never read are removed. A vreg counts as a constant only if exactly one op writes it, so
   the results of `&&`, `||` and `?:` (written on several paths) are never folded. Division and modulus
   are not folded or removed when they could trap.
+- **Inlining.** A call to an already-defined function of at most 40 IR ops (and without string data) is
+  replaced by a copy of its IR. The copy's vregs, labels and locals are renumbered into the caller, the
+  arguments are stored into the copied parameter slots, and each `return` jumps to the end of the copy.
+  Recursive calls are not inlined, since the callee is not complete when they are parsed.
 - **Local promotion.** Up to five scalar locals declared `register` are moved into the callee-saved
   registers `rbx`, `r12`-`r15`. Other locals, arrays, and locals whose address escapes stay in
   memory. Promoted locals are saved and restored in the prologue and epilogue.
 - **Block-local temporaries.** A temporary written once and read later in the same basic block, with
   no call in between, lives in the scratch register `r10` or `r11` instead of a stack slot. Others
   keep their slot.
+- **Compare and branch.** A comparison whose result is read only by the branch right after it is emitted as
+  `cmp` followed by a `jcc`, with no `setcc` and no bool in a register.
+- **Forwarding into promoted locals.** After `d = s` where `d` is a promoted local, later reads of `s` in
+  the same block read `d` until either is written. Copies into promoted locals are not propagated
+  backwards. Register-to-register `+`/`-` of a constant is emitted as `lea`, and a branch on a register
+  is emitted as `test reg,reg`. Multiplication by a constant uses `shl` for powers of two and
+  `imul rax,rax,imm32` for other 32-bit constants; shifts by a constant 0–63 use `shl`/`sar` with an
+  immediate count.
+- **Jump and temporary elision.** A `jmp` to the label that immediately follows is dropped. A temporary
+  whose next reader (skipping folded constants, which emit nothing) reads it once, and loads it into `rax`
+  first, is not reloaded: `rax` still holds the value. If it has no other reader, it is not stored to its
+  stack slot either.
 - **Back end.** Other temporaries still live in stack slots, and every operation loads its operands into
-  registers, computes, and stores the result back. Constants that fit in 32 bits are emitted as
+  registers, computes, and stores the result back. A load or store of a local that stays in memory
+  addresses it directly (`[rbp-8]`), so the address is not computed. Constants that fit in 32 bits are emitted as
   immediates, and `inc`/`dec` are used for `±1`. Sub-word locals are sign-extended when loaded.
 - **Calls** follow the System V convention (up to 6 register arguments). `rsp` is aligned to 16
   around each call by saving it on the re-aligned stack.

@@ -449,9 +449,77 @@ void jz(int n) {
 
 // ---------------------------------------------------------------- expressions
 
+// ---------------------------------------------------------------- inlining
+// A call to a short function whose body is already complete is replaced by a copy of its IR. The
+// copy's vregs, labels and locals are renumbered after the caller's, the arguments are stored into
+// the copied parameter slots, and each return moves its value to the result and jumps to the end.
+
+enum { inlineMax = 40 };          // longest function body (in IR ops) that is inlined
+int inlVB, inlLF, inlLB, inlOff;  // renumbering of the copy: vreg base, first label, new label base, local base
+
+int inlV(int v) { return v < 0 ? v : v + inlVB; }
+int inlL(int l) { return l - inlLF + inlLB; }
+
+// the iFuncEnd index of the function whose iFunc op is s, or 0 if it is too long or has string data
+int inlineEnd(int s) {
+    int e = s + 1;
+    while (irOp[e] != iFuncEnd) {
+        if (irOp[e] == iData || e - s > inlineMax) return 0;
+        e++;
+    }
+    return e;
+}
+
+// copies the body of function s (ops s+1..e-1) into the caller; av are the argument vregs
+int inlineCall(int s, int e, int av[], int n) {
+    int d, end, i, j, p, op, a, b, base;
+    if (locOff + irB[s] >= slotsSz * 8) fatal("frame too large");
+    inlOff = locOff;
+    locOff += irB[s];
+    d = newV();
+    inlVB = nvreg;
+    nvreg += irK[s];
+    inlLF = labFirst[s];
+    inlLB = labelCnt + 1;
+    labelCnt += labLast[s] - labFirst[s] + 1;
+    end = newLbl();
+    emit(iConst, d, 0, 0, 0);     // the result of a function that returns nothing
+    for (i = 0; i < regCnt[s]; i++) slotReg[regPool[regBase[s] + i] + inlOff / 8] = 1;
+    for (i = 0; i < n; i++) {
+        p = newV();
+        emit(iAddrLocal, p, -8 * (i + 1) - inlOff, 0, 0);
+        emit(iStore, 0, p, av[i], 8);
+    }
+    for (i = s + 1; i < e; i++) {
+        op = irOp[i];
+        if (op == iSpill) continue;
+        a = irA[i];
+        b = irB[i];
+        if (op == iRet) {
+            if (a >= 0) emit(iMov, d, inlV(a), 0, 0);
+            emit(iJmp, 0, end, 0, 0);
+            continue;
+        }
+        if (op == iCall) {
+            if (irArgN + irK[i] > irArgMax) fatal("program too big");
+            base = irArgN;
+            for (j = 0; j < irK[i]; j++) irArg[irArgN++] = inlV(irArg[b + j]);
+            b = base;
+        }
+        else if (op == iAddrLocal) a -= inlOff;
+        else if (op == iLabel || op == iJmp) a = inlL(a);
+        else if (op == iBz || op == iBnz) { a = inlV(a); b = inlL(b); }
+        else if (op == iStore || op == iBin) { a = inlV(a); b = inlV(b); }
+        else if (op == iMov || op == iUn || op == iSext || op == iLoad) a = inlV(a);
+        emit(op, writesDst(op) ? inlV(irDst[i]) : 0, a, b, irK[i]);
+    }
+    emit(iLabel, 0, end, 0, 0);
+    return d;
+}
+
 // System V call: the arguments are evaluated left to right into vregs, then passed in registers
 int call(int id) {
-    int av[6], n = 0, rt, base, d, i;
+    int av[6], n = 0, rt, base, d, e = 0, i;
     if (id < 0) fatal("call to undeclared function");
     if (symKind[id] != sFunc) fatal("not a function");
     rt = symType[id];
@@ -464,11 +532,17 @@ int call(int id) {
         else break;
     }
     expect(')');
-    if (irArgN + n > irArgMax) fatal("program too big");
-    base = irArgN;
-    for (i = 0; i < n; i++) irArg[irArgN++] = av[i];
-    d = newV();
-    emit(iCall, d, id, base, n);
+    if (symFn[id]) e = inlineEnd(symFn[id] - 1);
+    if (e) {
+        d = inlineCall(symFn[id] - 1, e, av, n);
+    }
+    else {
+        if (irArgN + n > irArgMax) fatal("program too big");
+        base = irArgN;
+        for (i = 0; i < n; i++) irArg[irArgN++] = av[i];
+        d = newV();
+        emit(iCall, d, id, base, n);
+    }
     ty = rt;
     return extV(rt, d);
 }
@@ -875,12 +949,15 @@ void funcDecl(char *nm, int rt) {
     start = emit(iFunc, 0, id, 0, 0);
     nvreg = 0;
     for (i = 0; i < n; i++) emit(iSpill, 0, i, -8 * (i + 1), 0);   // parameter i is saved at rbp-8(i+1)
+    labFirst[start] = labelCnt + 1;
     compound();
     c = constV(0);                      // falling off the end returns 0
     emit(iRet, 0, c, 0, 0);
     emit(iFuncEnd, 0, 0, 0, 0);
     irB[start] = locOff;                // the back end needs these once the body is known
     irK[start] = nvreg;
+    labLast[start] = labelCnt;
+    symFn[id] = start + 1;
     regBase[start] = regPoolN;
     for (i = 0; i < slotsSz; i++) {
         if (!slotReg[i]) continue;
@@ -942,6 +1019,15 @@ char *condName(int op) {                 // setcc suffix for a comparison operat
     return "ne";
 }
 
+char *invCondName(int op) {              // the suffix for the opposite comparison
+    if (op == '<') return "ge";
+    if (op == '>') return "le";
+    if (op == kLe) return "g";
+    if (op == kGe) return "l";
+    if (op == kEq) return "ne";
+    return "e";
+}
+
 void ins(char *s) { printf("\t%s\n", s); }
 
 void slot(int v) { printf("[rbp-%d]", curLoc + 8 * (v + 1)); }
@@ -954,19 +1040,44 @@ char *homeName(int j) {                  // the callee-saved registers that hold
     return "r15";
 }
 
+// the register holding vreg v, or 0 if it is a constant or lives in a stack slot
+char *regOf(int v) {
+    if (isK[v]) return 0;
+    if (homeReg[v] >= 0) return homeName(homeReg[v]);
+    if (tmpReg[v] >= 0) return tmpName(tmpReg[v]);
+    return 0;
+}
+
+char *dwordOf(int v) {          // 32-bit name of the register regOf(v) returns
+    if (homeReg[v] >= 0) return homeReg[v] == 0 ? "ebx" : homeReg[v] == 1 ? "r12d" : homeReg[v] == 2 ? "r13d" : homeReg[v] == 3 ? "r14d" : "r15d";
+    return tmpReg[v] == 0 ? "r10d" : "r11d";
+}
+
 // a vreg is read into reg: a constant as an immediate, a promoted local from its register, a block-local
 // temporary from its scratch register, else from its slot
 void loadR(char *reg, int v) {
-    if (isK[v]) printf("\tmov %s,%ld\n", reg, kVal[v]);
+    if (heldSet && v == heldVreg) {      // the value is still in rax
+        if (reg[1] != 'a') printf("\tmov %s,rax\n", reg);
+    }
+    else if (isK[v]) printf("\tmov %s,%ld\n", reg, kVal[v]);
     else if (homeReg[v] >= 0) printf("\tmov %s,%s\n", reg, homeName(homeReg[v]));
     else if (tmpReg[v] >= 0) printf("\tmov %s,%s\n", reg, tmpName(tmpReg[v]));
     else { printf("\tmov %s,qword ", reg); slot(v); printf("\n"); }
 }
 
 void storeR(int v, char *reg) {
+    if (elideSet && v == elideVreg) {    // the next op reads it from rax, so it is not stored
+        raxSet = 1;
+        raxVreg = v;
+        return;
+    }
     if (homeReg[v] >= 0) printf("\tmov %s,%s\n", homeName(homeReg[v]), reg);
     else if (tmpReg[v] >= 0) printf("\tmov %s,%s\n", tmpName(tmpReg[v]), reg);
     else { printf("\tmov qword "); slot(v); printf(",%s\n", reg); }
+    if (fwdSet && v == elideVreg && reg[1] == 'a') {   // rax still holds the value after the store
+        raxSet = 1;
+        raxVreg = v;
+    }
 }
 
 // an immediate operand is used when the constant fits in 32 bits, as x86 sign-extends it
@@ -975,11 +1086,52 @@ int immOk(int op, int b) {
     return op == '+' || op == '-' || op == '&' || op == '|' || op == '^' || isCmp(op);
 }
 
+// rax = rax * c, rax << c or rax >> c with the constant as an immediate; 0 if it does not apply
+int asmMulShift(int op, long c) {
+    long v = 1;
+    int k = 0;
+    if (op == kShl || op == kShr) {
+        if (c < 0 || c > 63) return 0;
+        printf("\t%s rax,%ld\n", op == kShl ? "shl" : "sar", c);
+        return 1;
+    }
+    if (c > 0 && (c & (c - 1)) == 0) {       // a power of two is a shift
+        while (v < c) {
+            v = v * 2;
+            k++;
+        }
+        if (k > 0) printf("\tshl rax,%d\n", k);
+        return 1;
+    }
+    if (c >= -2147483647 && c <= 2147483647) {
+        printf("\timul rax,rax,%ld\n", c);
+        return 1;
+    }
+    return 0;
+}
+
 void asmBin(int i) {
     int op = irK[i], b = irB[i];
     long c;
     char *r = "rax";
     int inHome = 0;
+    if (cmpBr[i] == 1) {                 // only the flags are needed: the branch after this op is a jcc
+        loadR("rax", irA[i]);
+        if (immOk(op, b)) printf("\tcmp rax,%ld\n", kVal[b]);
+        else {
+            loadR("rcx", b);
+            ins("cmp rax,rcx");
+        }
+        return;
+    }
+    // "d = t + c" with t and d in registers is one lea
+    if (immOk(op, b) && (op == '+' || op == '-') && regOf(irDst[i]) && regOf(irA[i]) && irA[i] != irDst[i]
+        && !(heldSet && irA[i] == heldVreg)) {   // a forwarded operand is only in rax, not its register
+        c = op == '-' ? -kVal[b] : kVal[b];
+        if (c >= 0) printf("\tlea %s,[%s+%ld]\n", regOf(irDst[i]), regOf(irA[i]), c);
+        else printf("\tlea %s,[%s-%ld]\n", regOf(irDst[i]), regOf(irA[i]), -c);
+        return;
+    }
     // an immediate update of a promoted local is done in its own register: "i = t - 1" is "mov rbx,t; dec rbx"
     if (immOk(op, b) && !isCmp(op) && homeReg[irDst[i]] >= 0) {
         r = homeName(homeReg[irDst[i]]);
@@ -1000,6 +1152,10 @@ void asmBin(int i) {
         else if (op == '^') printf("\txor %s,%ld\n", r, c);
         else printf("\tcmp rax,%ld\n\tset%s al\n\tmovzx rax,al\n", c, condName(op));
         if (!inHome) storeR(irDst[i], "rax");
+        return;
+    }
+    if (isK[b] && (op == '*' || op == kShl || op == kShr) && asmMulShift(op, kVal[b])) {
+        storeR(irDst[i], "rax");
         return;
     }
     loadR("rcx", b);
@@ -1033,6 +1189,10 @@ void asmUn(int i) {
 }
 
 void asmSext(int i) {
+    if (irK[i] == 4 && regOf(irA[i]) && regOf(irDst[i])) {
+        printf("\tmovsxd %s,%s\n", regOf(irDst[i]), dwordOf(irA[i]));
+        return;
+    }
     loadR("rax", irA[i]);
     if (irK[i] == 1) ins("movsx rax,al");
     else ins("movsxd rax,eax");
@@ -1041,16 +1201,25 @@ void asmSext(int i) {
 
 void asmLoad(int i) {
     int s = irK[i];
-    loadR("rax", irA[i]);
-    printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));
+    if (locAt[i]) printf("\t%s rax,%s [rbp%d]\n", loadOp(s), sizeName(s), locAt[i]);
+    else {
+        loadR("rax", irA[i]);
+        printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));
+    }
     storeR(irDst[i], "rax");
 }
-
 void asmStore(int i) {
     int s = irK[i];
-    loadR("rdx", irA[i]);
-    loadR("rax", irB[i]);
-    printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax");
+    char *r = s == 1 ? "al" : s == 4 ? "eax" : "rax";
+    if (locAt[i]) {
+        loadR("rax", irB[i]);
+        printf("\tmov %s [rbp%d],%s\n", sizeName(s), locAt[i], r);
+    }
+    else {
+        loadR("rdx", irA[i]);
+        loadR("rax", irB[i]);
+        printf("\tmov %s [rdx],%s\n", sizeName(s), r);
+    }
 }
 
 // System V call; the stack is aligned to 16 around the call by saving the old rsp on it
@@ -1136,12 +1305,27 @@ void tmpUse(int v, int i, int blk, int calls) {
     tmpLast[v] = i;
 }
 
+// counts the reads of each vreg of the function starting at op f
+void countUses(int f) {
+    int i, j;
+    for (i = 0; i < curVregs; i++) useCnt[i] = 0;
+    for (i = f + 1; irOp[i] != iFuncEnd; i++) {
+        if (irOp[i] == 0) continue;
+        if (readsA(i)) useCnt[irA[i]]++;
+        if (readsB(i)) useCnt[irB[i]]++;
+        if (irOp[i] == iCall) {
+            for (j = 0; j < irK[i]; j++) useCnt[irArg[irB[i] + j]]++;
+        }
+    }
+}
+
 void asmFunc(int i) {
     int j;
     curLoc = irB[i];
     curVregs = irK[i];
     curHomes = homeN;
     allocTemps(i, curVregs);
+    countUses(i);
     printf("\nif used _%s\n_%s:\n", symName[irA[i]], symName[irA[i]]);
     ins("push rbp");
     ins("mov rbp,rsp");
@@ -1160,8 +1344,54 @@ void asmData(int i) {
     printf("0 }\n");
 }
 
+// the next op that is not deleted
+int nextLive(int i) {
+    int j = i + 1;
+    while (irOp[j] == 0) j++;
+    return j;
+}
+
+// the next live op that is not a folded constant, which emits nothing and so leaves rax alone
+int nextReader(int i) {
+    int j = nextLive(i);
+    while (irOp[j] == iConst && isK[irDst[j]]) j = nextLive(j);
+    return j;
+}
+
+// the number of times op i reads vreg v
+int readsOf(int i, int v) {
+    return (readsA(i) && irA[i] == v) + (readsB(i) && irB[i] == v);
+}
+
+// a value-producing op whose result the next reading op reads once, and loads into rax before anything else
+// writes rax, so rax still holds the value when that op starts
+int forwardable(int i) {
+    int op = irOp[i], v = irDst[i], j, rd;
+    if (op != iConst && op != iMov && op != iBin && op != iUn && op != iSext && op != iLoad) return 0;
+    if (isK[v] || homeReg[v] >= 0 || cmpBr[i] == 1) return 0;
+    j = nextReader(i);
+    rd = irOp[j];
+    if (readsOf(j, v) != 1) return 0;
+    if (rd == iStore) return 1;
+    if (rd == iLoad) return !locAt[j] && irA[j] == v;
+    return (rd == iBin || rd == iUn || rd == iSext || rd == iMov) && irA[j] == v;
+}
+
+// the result is also not stored when this is its only read
+int elidable(int i) {
+    return forwardable(i) && useCnt[irDst[i]] == 1;
+}
+
 void asmOp(int i) {
     int op = irOp[i];
+    if (!(op == iConst && isK[irDst[i]])) {   // a folded constant emits nothing, so rax still holds its value
+        heldSet = raxSet;
+        heldVreg = raxVreg;
+        raxSet = 0;
+    }
+    fwdSet = forwardable(i);
+    elideSet = elidable(i);
+    elideVreg = irDst[i];
     if (op == iConst) {
         if (!isK[irDst[i]]) {            // a constant is used as an immediate, so it needs no code
             printf("\tmov rax,%ld\n", irA[i]);
@@ -1169,7 +1399,7 @@ void asmOp(int i) {
         }
     }
     else if (op == iMov) {
-        if (homeReg[irDst[i]] >= 0) loadR(homeName(homeReg[irDst[i]]), irA[i]);
+        if (regOf(irDst[i])) loadR(regOf(irDst[i]), irA[i]);
         else {
             loadR("rax", irA[i]);
             storeR(irDst[i], "rax");
@@ -1194,12 +1424,22 @@ void asmOp(int i) {
     else if (op == iStore) asmStore(i);
     else if (op == iCall) asmCall(i);
     else if (op == iLabel) printf("L%ld:\n", irA[i]);
-    else if (op == iJmp) printf("\tjmp L%ld\n", irA[i]);
+    else if (op == iJmp) {
+        if (irOp[nextLive(i)] != iLabel || irA[nextLive(i)] != irA[i]) printf("\tjmp L%ld\n", irA[i]);
+    }
     else if (op == iBz || op == iBnz) {
-        loadR("rax", irA[i]);
-        ins("test rax,rax");
-        if (op == iBz) printf("\tje L%ld\n", irB[i]);
-        else printf("\tjne L%ld\n", irB[i]);
+        if (cmpBr[i] == 2) {             // the flags come from the compare just before this op
+            printf("\tj%s L%ld\n", op == iBnz ? condName(irK[i]) : invCondName(irK[i]), irB[i]);
+        }
+        else {
+            if (regOf(irA[i])) printf("\ttest %s,%s\n", regOf(irA[i]), regOf(irA[i]));
+            else {
+                loadR("rax", irA[i]);
+                ins("test rax,rax");
+            }
+            if (op == iBz) printf("\tje L%ld\n", irB[i]);
+            else printf("\tjne L%ld\n", irB[i]);
+        }
     }
     else if (op == iRet) asmRet(i);
     else if (op == iSpill) {
@@ -1251,6 +1491,7 @@ int writesDst(int op) {
 int readsA(int i) {
     int op = irOp[i];
     if (op == iRet) return irA[i] >= 0;
+    if (locAt[i]) return 0;
     return op == iMov || op == iBin || op == iUn || op == iSext || op == iLoad || op == iStore || op == iBz || op == iBnz;
 }
 
@@ -1343,6 +1584,24 @@ int copySrc(long v, int lbl) {
     return irA[p];
 }
 
+// After "d = mov s" with d a promoted local, later reads of s in the same block read d instead, until s or d
+// is written again. The copy then has no other reader, so coalescing can write the value into d directly.
+void homeFwdFunc(int f, int e) {
+    int i, j, s, d;
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] != iMov || homeReg[irDst[i]] < 0 || irA[i] == irDst[i]) continue;
+        s = irA[i];
+        d = irDst[i];
+        for (j = i + 1; j < e && irOp[j] != iLabel && irOp[j] != iFuncEnd; j++) {
+            if (irOp[j] == 0) continue;
+            if (readsA(j) && irA[j] == s) irA[j] = d;
+            if (readsB(j) && irB[j] == s) irB[j] = d;
+            if (irOp[j] == iJmp || irOp[j] == iBz || irOp[j] == iBnz || irOp[j] == iRet) break;
+            if ((writesDst(irOp[j]) || irOp[j] == iSpill) && (irDst[j] == s || irDst[j] == d)) break;
+        }
+    }
+}
+
 // Block-local copy propagation: reads of a copy are replaced by its source.
 void copyFunc(int f, int e, int n) {
     int i, j, op, lbl = f, s;
@@ -1370,7 +1629,7 @@ void copyFunc(int f, int e, int n) {
         }
         if (writesDst(op)) {
             lastDef[irDst[i]] = i;
-            copyAt[irDst[i]] = (op == iMov && irA[i] != irDst[i]) ? i : -1;
+            copyAt[irDst[i]] = (op == iMov && irA[i] != irDst[i] && homeReg[irDst[i]] < 0) ? i : -1;
         }
     }
 }
@@ -1479,12 +1738,38 @@ void promoteLocals(int f, int e, int n) {
             irB[i] = 0;
             irK[i] = 0;
         }
+        else if ((op == iLoad || op == iStore) && isAddr[irA[i]]) locAt[i] = -8 * addrSlot[irA[i]];
         else if (op == iSpill && homeOf(-irB[i] / 8) >= 0) {
             irDst[i] = n + homeOf(-irB[i] / 8);
             irK[i] = 1;                  // the back end moves the argument register into the home
         }
     }
     irK[f] = n + homeN;
+}
+
+// A comparison whose result is read only by the branch right after it is emitted as cmp + jcc. The compare
+// keeps its flags for the branch, which is the next op that emits code. The branch's k field holds the operator.
+void fuseCmpFunc(int f, int e, int n) {
+    int i, j, p = -1;
+    for (i = f + 1; i < e; i++) cmpBr[i] = 0;
+    for (i = 0; i < n; i++) useCnt[i] = 0;
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] == 0) continue;
+        if (readsA(i)) useCnt[irA[i]]++;
+        if (readsB(i)) useCnt[irB[i]]++;
+        if (irOp[i] == iCall) {
+            for (j = 0; j < irK[i]; j++) useCnt[irArg[irB[i] + j]]++;
+        }
+    }
+    for (i = f + 1; i < e; i++) {
+        if (irOp[i] == 0) continue;
+        if ((irOp[i] == iBz || irOp[i] == iBnz) && p >= 0 && irOp[p] == iBin && isCmp(irK[p]) && irDst[p] == irA[i] && useCnt[irA[i]] == 1 && homeReg[irDst[p]] < 0) {
+            cmpBr[p] = 1;
+            cmpBr[i] = 2;
+            irK[i] = irK[p];
+        }
+        p = i;
+    }
 }
 
 // Optimizes function f in place: promotes locals, folds constants, removes dead code.
@@ -1495,9 +1780,11 @@ void optimizeFunc(int f) {
     for (i = 0; i < regCnt[f]; i++) slotReg[regPool[regBase[f] + i]] = 1;
     promoteLocals(f, e, irK[f]);
     foldFunc(f, e, irK[f]);
+    homeFwdFunc(f, e);
     copyFunc(f, e, irK[f]);
     coalesceFunc(f, e, irK[f]);
     removeDead(f, e, irK[f]);
+    fuseCmpFunc(f, e, irK[f]);
 }
 
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable. The runtime (top of

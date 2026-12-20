@@ -218,7 +218,49 @@ void testFolding() {
     check(sizeof(int) * 4 + 1, 17, "fold sizeof");
 }
 
+int fusedBranch(int a, int b) {
+    int r = 0;
+    if (a < b) r = r + 1;
+    if (a >= b) r = r + 2;
+    if (!(a == b)) r = r + 4;
+    return r;
+}
+
+int bigBranch(long a) {
+    if (a == 5000000000) return 2;
+    if (a < 5000000000) return 1;
+    return 0;
+}
+
+void testConstMulShift() {
+    long x = -7;
+    long y = 13;
+    int n = 3;
+    check(y * 8, 104, "multiply by 8");
+    check(y * 1, 13, "multiply by 1");
+    check(y * 0, 0, "multiply by 0");
+    check(y * 6, 78, "multiply by 6");
+    check(y * -3, -39, "multiply by -3");
+    check((y * 2147483647) / 2147483647, 13, "multiply by the largest immediate");
+    check(y << 3, 104, "shift left by a constant");
+    check(x >> 2, -2, "arithmetic shift right by a constant");
+    check(y << n, 104, "shift left by a variable");
+    check(x >> n, -1, "arithmetic shift right by a variable");
+}
+
 void testComparisons() {
+    check(fusedBranch(1, 2), 5, "fused branch 1 < 2");
+    check(fusedBranch(2, 2), 2, "fused branch 2 == 2");
+    check(fusedBranch(3, 2), 6, "fused branch 3 > 2");
+    check(bigBranch(4999999999), 1, "branch on a constant too big for an immediate");
+    check(bigBranch(5000000000), 2, "branch on a constant too big for an immediate, equal");
+    {
+        int a = 1;
+        int b = 2;
+        int t = a < b;
+        check(t + (a < b), 2, "comparison used as a value and in a branch");
+        if (t) check(t, 1, "branch on a comparison stored in a variable");
+    }
     check(relValue(1, 2), 37, "relations 1 < 2");
     check(relValue(2, 1), 42, "relations 2 > 1");
     check(relValue(3, 3), 28, "relations 3 == 3");
@@ -713,6 +755,34 @@ void testLong() {
     check(mul(big, 2) / big, 2, "long argument and return value");
 }
 
+int inMax(int a, int b) {
+    if (a > b) return a;
+    return b;
+}
+
+int inBump(int *p) { *p = *p + 1; return *p; }
+
+int inFact(int n) {
+    if (n < 2) return 1;
+    return n * inFact(n - 1);
+}
+
+int inReg(int a) {
+    register int t;
+    t = a * 2;
+    return t + 1;
+}
+
+void testInline() {
+    int v, r;
+    check(inMax(2, 5) + inMax(7, 1) * 10, 75, "inlined function with two returns, called twice");
+    v = 3;
+    r = inBump(&v);
+    check(r + v, 8, "inlined pointer parameter");
+    check(inFact(4), 24, "recursive function is called, not inlined");
+    check(inReg(3) + inReg(4), 16, "inlined register local");
+}
+
 int main(int argc, char **argv) {
     testLiterals();
     testStrings();
@@ -720,6 +790,7 @@ int main(int argc, char **argv) {
     testOperators();
     testFolding();
     testComparisons();
+    testConstMulShift();
     testLogic();
     testTernary();
     testAssignment();
@@ -731,6 +802,7 @@ int main(int argc, char **argv) {
     testFunctions();
     testGlobals();
     testRegister();
+    testInline();
     testLong();
     testMain(argc, argv);
     if (failures) printf("%d of %d checks FAILED\n", failures, checks);
