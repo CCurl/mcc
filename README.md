@@ -75,8 +75,8 @@ that are declared but never defined are reported by fasm (`undefined symbol`).
 
 - **Types:** `int` (8 bytes, the same as `long`), `char` (1, signed), `long` (8), `void`, pointers of any depth,
   one-dimensional arrays (globals and locals).
-- **Declarations:** global and local variables (locals may have initialisers, and several
-  declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
+- **Declarations:** global and local variables (locals may have expression initialisers; globals may have
+  an integer-literal initialiser, optionally negated; several declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
   prototypes, `...` in prototypes.
 - **Statements:** `if`/`else`, `while`, `do`/`while`, `for` (including `for (int i = 0; ...)`), `break`,
   `continue`, `return`, blocks.
@@ -86,7 +86,7 @@ that are declared but never defined are reported by fasm (`undefined symbol`).
 - **Preprocessor:** `#include "file"` is followed; every other `#` line is ignored.
 
 Not supported: `struct`, `union`, `switch`, `goto`, `typedef`, `unsigned`, `float`/`double`,
-function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
+function pointers, initialised globals with non-literal values, array initialisers, `sizeof(expr)`, the comma operator,
 string concatenation, `#define`, `/* */` comments
 (use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
 (write `()`).
@@ -238,8 +238,8 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 - **Post-decrement tests.** `while (i--)` tests the copy of `i` taken before the decrement. That test is
   rewritten to compare the decremented value with the decrement's amount, so the loop tests `i` directly
   and needs no separate copy.
-- **Read-modify-write on stack slots.** A load, a constant `+`/`-`, and a store to the same unpromoted
-  local (`x++`, `x += k`) become one `add` to memory. The value must have no other reader, so a
+- **Read-modify-write.** A load, a constant `+`/`-`, and a store to the same unpromoted local or global
+  (`x++`, `x += k`) become one `add` to memory. The value must have no other reader, so a
   postfix or assignment value that is used is left alone, and a byte slot wraps modulo 256.
 - **Branch over jump.** A conditional branch that skips a jump (`bz L1; jmp L2; L1:`) is inverted to a
   single branch to `L2`. A loop's back edge is then one `jcc`.

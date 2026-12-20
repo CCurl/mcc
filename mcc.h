@@ -58,6 +58,8 @@ int symKind[symMax];
 int symType[symMax];
 int symVal[symMax];    // enum value, local offset, global size in bytes
 int symArr[symMax];
+long symInit[symMax];  // initial value of a scalar global, if symHasInit is set
+int symHasInit[symMax];
 int nsym;
 
 // ---- intermediate representation ----
@@ -84,7 +86,7 @@ enum {
     iFunc,       // start of function symbol a; b = locals bytes, k = vregs (set at the end)
     iFuncEnd,    // end of the function
     iData,       // string data: label a, k bytes from strPool at offset b
-    iRmw         // add the constant b to the k-byte local at locAt (no register operands)
+    iRmw         // add the constant b to the k-byte stack local at locAt, or (dst > 0) to global dst-1 (no register operands)
 };
 
 enum { irMax = 65536, irArgMax = 16384 };

@@ -34,6 +34,9 @@ long glarr[4];
 int genumArr[C];
 int gca, gcb[3], gcc;
 int *gp;
+int gInit = 7, gNeg = -9;
+char gcInit = -3;
+long glInit = -5;
 int counter;
 
 int add(int a, int b) { return a + b; }
@@ -368,6 +371,25 @@ void testAssignment() {
     check(ry * 100 + rx, 1314, "rmw postfix value kept");
     rz = (rx += 1);
     check(rz * 100 + rx, 1515, "rmw compound value kept");
+    check(gInit + gNeg, -2, "global int initialiser");
+    check(gcInit, -3, "global char initialiser");
+    check(glInit * 2, -10, "global long initialiser");
+    gInit++;
+    check(gInit, 8, "rmw on initialised global");
+    gi = 5;
+    gi++;
+    gi += 3;
+    check(gi, 9, "rmw int global");
+    gc = 250;
+    gc += 10;
+    check(gc, 4, "rmw char global wraps");
+    gl = 5;
+    gl -= 7;
+    check(gl, -2, "rmw long global");
+    gi = 3;
+    ry = gi++;
+    check(ry * 100 + gi, 304, "rmw global postfix value kept");
+    gi = 0;
     i += 3;
     check(i, 10, "+=");
     i -= 4;

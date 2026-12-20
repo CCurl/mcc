@@ -165,6 +165,7 @@ int addSym(char *name, int kind, int type, int val) {
     symType[nsym] = type;
     symVal[nsym] = val;
     symArr[nsym] = 0;
+    symHasInit[nsym] = 0;
     return nsym++;
 }
 
@@ -1005,7 +1006,7 @@ void funcDecl(char *nm, int rt) {
 }
 
 void topLevel() {
-    int bt, t, id, n;
+    int bt, t, id, n, neg;
     char nm[64];
     if (tok == kEnum) { enumDecl(); return; }
     bt = baseType();
@@ -1022,6 +1023,15 @@ void topLevel() {
         }
         id = addSym(nm, sGlobal, t, (n > 0 ? n : 1) * sizeOf(t));
         symArr[id] = n > 0;
+        if (tok == '=') {
+            if (n > 0) fatal("array initialiser not supported");
+            next();
+            neg = tok == '-';
+            if (neg) next();
+            symInit[id] = neg ? -tokVal : tokVal;
+            symHasInit[id] = 1;
+            expect(kNum);
+        }
         if (tok == ',') next();
         else break;
     }
@@ -1415,7 +1425,10 @@ int elidable(int i) {
     return forwardable(i) && useCnt[irDst[i]] == 1;
 }
 
-void asmRmw(int i) { printf("\tadd %s [rbp%d],%ld\n", sizeName(irK[i]), locAt[i], irB[i]); }
+void asmRmw(int i) {
+    if (irDst[i]) printf("\tadd %s [_%s],%ld\n", sizeName(irK[i]), symName[irDst[i] - 1], irB[i]);
+    else printf("\tadd %s [rbp%d],%ld\n", sizeName(irK[i]), locAt[i], irB[i]);
+}
 
 void asmOp(int i) {
     int op = irOp[i];
@@ -1789,25 +1802,40 @@ int prevEmit(int i, int f) {
     return j;
 }
 
-// "x += k" and "x++" on a stack slot: a load, a constant add and a store of the same slot become one
-// add to memory. Only consecutive ops qualify, and the loaded and added values must have no other reader.
+// The global whose address vreg v is set by an iAddrGlobal before op i, or -1.
+int globalOf(int f, int i, int v) {
+    int j;
+    for (j = i - 1; j > f; j--)
+        if (irOp[j] == iAddrGlobal && irDst[j] == v) return irA[j];
+    return -1;
+}
+
+// "x += k" and "x++" on a stack slot or a global: a load, a constant add and a store of the same place become
+// one add to memory. Only consecutive ops qualify, and the loaded and added values must have no other reader.
 void rmwFunc(int f, int e, int n) {
-    int i, q, r, k, d;
+    int i, q, r, k, d, g;
     countUses(f, n);
     for (i = f + 1; i < e; i++) {
-        if (irOp[i] != iStore || !isAddr[irA[i]] || homeOf(addrSlot[irA[i]]) >= 0) continue;
+        if (irOp[i] != iStore) continue;
+        g = -1;
+        if (!isAddr[irA[i]]) g = globalOf(f, i, irA[i]);
+        else if (homeOf(addrSlot[irA[i]]) >= 0) continue;
+        if (!isAddr[irA[i]] && g < 0) continue;
         q = prevEmit(i, f);
         if (q <= f || irOp[q] != iBin || (irK[q] != '+' && irK[q] != '-')) continue;
         if (irDst[q] != irB[i] || useCnt[irB[i]] != 1) continue;
         k = irB[q];
         if (!isK[k] || kVal[k] < -2147483647 || kVal[k] > 2147483647) continue;
         r = prevEmit(q, f);
-        if (r <= f || irOp[r] != iLoad || irA[r] != irA[i] || irK[r] != irK[i]) continue;
+        if (r <= f || irOp[r] != iLoad || irK[r] != irK[i]) continue;
+        if (g < 0 ? irA[r] != irA[i] : globalOf(f, r, irA[r]) != g) continue;
         if (irDst[r] != irA[q] || useCnt[irA[q]] != 1) continue;
         d = irK[q] == '+' ? kVal[k] : -kVal[k];
         if (irK[i] == 1) d = d & 255;          // a byte is added to modulo 256
         irOp[r] = iRmw;
         irB[r] = d;
+        irA[r] = 0;
+        irDst[r] = g < 0 ? 0 : g + 1;          // 0: the stack slot at locAt; else the global symbol + 1
         irOp[q] = 0;
         irOp[i] = 0;
     }
@@ -1925,7 +1953,9 @@ void emitProgram() {
     }
     printf("postpone { segment readable writeable }\n");
     for (i = 0; i < nsym; i++)
-        if (symKind[i] == sGlobal) printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
+        if (symKind[i] == sGlobal && symHasInit[i])
+            printf("postpone { align 8\n_%s %s %ld }\n", symName[i], symVal[i] == 1 ? "db" : "dq", symInit[i]);
+        else if (symKind[i] == sGlobal) printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
     // table usage, known only once the asm is generated
     printf("; table usage after asm generation\n");
     printf("; ir ops kept %d, removed by optimizer %d\n", live, irN - live);
