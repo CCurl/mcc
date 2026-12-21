@@ -23,7 +23,7 @@ Linux x86-64, `gcc`, `fasm` and `make` (gcc is only needed for the first bootstr
 ```
 make          # builds ./mcc
 make check    # mcc compiles itself again; the two assembly files must be identical
-make test     # self-hosting check, unit tests, dead-code removal and error-message tests
+make test     # unit tests, dead-code removal and error-message tests
 make clean
 ```
 
@@ -39,14 +39,15 @@ Bootstrap stages:
 
 `make test` runs:
 
-1. the self-hosting check (`mcc1.asm` and `mcc2.asm` must be identical);
-2. the unit tests in `test.c` (about 330 checks: literals, operators, constant expressions,
+1. the unit tests in `test.c` (about 330 checks: literals, operators, constant expressions,
    comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
    and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
    (`gcc -w -o t test.c`), which is how the expected values were validated;
-3. a check that a trivial program assembles to under 1000 bytes, i.e. that unused runtime
+2. a check that a trivial program assembles to under 1000 bytes, i.e. that unused runtime
    functions are dropped;
-4. error reporting: bad programs must fail with exit status 1 and the right message.
+3. error reporting: bad programs must fail with exit status 1 and the right message.
+
+The self-hosting check is separate: `make check` (`mcc1.asm` and `mcc2.asm` must be identical).
 
 When adding a test, run it under gcc first so the expected value is confirmed independently.
 
