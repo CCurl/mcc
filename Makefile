@@ -41,7 +41,10 @@ test: mcc
 	if [ $$fail -eq 0 ]; then echo "error reporting OK"; fi; exit $$fail
 
 clean:
-	rm -f mcc mcc0 mcc1 mcc1.asm mcc2.asm test.asm test_mcc t_err t_err.c t_err.txt t_small t_small.c t_small.asm
+	rm -f mcc mcc0 mcc1 mcc1.asm mcc2.asm test.asm test_mcc t_err t_err.c t_err.txt t_small t_small.c t_small.asm bench
+
+bench: bench.c mcc
+	./mcc bench.c > bench.asm && fasm bench.asm bench && chmod +x bench
 
 build: ./mcc $(SRC).c
 	./mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)

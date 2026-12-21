@@ -135,6 +135,7 @@ void expect(int t) {
     next();
 }
 
+int isBTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
 int isAlpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 int isDigit(int c) { return c >= '0' && c <= '9'; }
 
@@ -178,9 +179,10 @@ void initSyms() {
     // register numbers: 0 rax, 1 rcx, 2 rdx, 4 rsp, 5 rbp, 6 rsi, 7 rdi, 8 r8, 9 r9
     regName[0] = "rax"; regName[1] = "rcx"; regName[2] = "rdx"; regName[3] = "rbx";
     regName[4] = "rsp"; regName[5] = "rbp"; regName[6] = "rsi"; regName[7] = "rdi";
-    regName[8] = "r8";  regName[9] = "r9";
-    argRegs[0] = 7; argRegs[1] = 6; argRegs[2] = 2;     // rdi rsi rdx rcx r8 r9
-    argRegs[3] = 1; argRegs[4] = 8; argRegs[5] = 9;
+    regName[8] = "r8";  regName[9] = "r9"; regName[10] = "r10"; regName[11] = "r11";
+    regName[12] = "r12"; regName[13] = "r13"; regName[14] = "r14"; regName[15] = "r15";
+    argRegs[0] = RDI; argRegs[1] = RSI; argRegs[2] = RDX;     // rdi rsi rdx rcx r8 r9
+    argRegs[3] = RCX; argRegs[4] = R8;  argRegs[5] = R9;
     addSym("if", sKw, 0, kIf);         addSym("else", sKw, 0, kElse);
     addSym("while", sKw, 0, kWhile);   addSym("for", sKw, 0, kFor);
     addSym("return", sKw, 0, kReturn); addSym("break", sKw, 0, kBreak);
@@ -322,8 +324,8 @@ void emit(int op, long a, long b, long c) {
 void ins(char *s) { printf("\t%s\n", s); }
 
 char *rn(int r) { return regName[r]; }
-char *sizeName(int s) { return s == 1 ? "byte" : s == 4 ? "dword" : "qword"; }
-char *loadOp(int s) { return s == 1 ? "movsx" : s == 4 ? "movsxd" : "mov"; }
+char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
+char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
 
 char *aluName(int op) {
     if (op == '+') return "add";
@@ -388,44 +390,49 @@ void emitCall(int id, int n, int rt) {
 void emitOp(int i) {
     int op = irOp[i], s;
     long a = irA[i], b = irB[i];
-    if (op == iPush) {
-        printf("\tmov rax,%ld\n", a);
-        ins("push rax");
-    }
-    else if (op == iAddrLocal) {
+    if (op == iPushLit) {
+        if (isBTWi(a, -1000000000, 1000000000)) {
+            printf("\tpush %ld\n", a);
+        } else {
+            printf("\tmov rax,%ld\n", a);
+            printf("\tpush rax\n");
+        }
+    } else if (op == iAddrLocal) {
         printf("\tlea rax,[rbp%ld]\n", a);
         ins("push rax");
-    }
-    else if (op == iAddrGlobal) {
+    } else if (op == iAddrGlobal) {
         printf("\tlea rax,[_%s]\n", symName[a]);
         ins("push rax");
-    }
-    else if (op == iAddrStr) {
+    } else if (op == iAddrStr) {
         printf("\tlea rax,[L%ld]\n", a);
         ins("push rax");
-    }
-    else if (op == iLoad) {
+    } else if (op == iPushLocal) {
+        s = sizeOf(b);
+        if (s == 8) {
+            printf("\tpush qword [rbp%ld]\n", a);
+        } else {
+            printf("\t%s rax,%s [rbp%ld]\n", loadOp(s), sizeName(s), a);
+            printf("\tpush rax\n");
+        }
+    } else if (op == iLoad) {
         s = sizeOf(a);
         ins("pop rax");
         printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));
         ins("push rax");
-    }
-    else if (op == iStore) {
+    } else if (op == iStore) {
         s = sizeOf(a);
         ins("pop rax");
         ins("pop rdx");
         printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax");
         ins("push rax");
-    }
-    else if (op == iDup) ins("push qword [rsp]");
-    else if (op == iOver) ins("push qword [rsp+8]");
+    } else if (op == iDup) { ins("push qword [rsp]"); }
+    else if (op == iOver) { ins("push qword [rsp+8]"); }
     else if (op == iSwap) {
         ins("pop rax");
         ins("pop rcx");
         ins("push rax");
         ins("push rcx");
-    }
-    else if (op == iDrop) ins("add rsp,8");
+    } else if (op == iDrop) ins("add rsp,8");
     else if (op == iBin) emitBin(a);
     else if (op == iNeg) {
         ins("pop rax");
@@ -461,6 +468,7 @@ void emitOp(int i) {
         ins("ret");
     }
     else if (op == iParam) printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b]));
+    else if (op == iNoop) { printf("\t; iNoop\n"); }
 }
 
 // string data is placed at the end of the function with postpone, like the rest of its data
@@ -471,17 +479,67 @@ void emitString(long label, long off, long len) {
     printf("0 }\n");
 }
 
+// a <op> b, computed the same way emitBin computes it at runtime
+long foldBin(int op, long a, long b) {
+    if (op == '*') return a * b;
+    if (op == '/') return a / b;
+    if (op == '%') return a % b;
+    if (op == kShl) return a << b;
+    if (op == kShr) return a >> b;
+    if (op == '+') return a + b;
+    if (op == '-') return a - b;
+    if (op == '&') return a & b;
+    if (op == '|') return a | b;
+    if (op == '^') return a ^ b;
+    if (op == '<') return a < b;
+    if (op == '>') return a > b;
+    if (op == kLe) return a <= b;
+    if (op == kGe) return a >= b;
+    if (op == kEq) return a == b;
+    return a != b;
+}
+
+// operands are ints, so the only folds that can go wrong are division by zero, out-of-range
+// shift counts, and a result that does not fit in an int (irA is an int)
+int canFold(int op, long a, long b) {
+    if ((op == '/' || op == '%') && b == 0) return 0;
+    if ((op == kShl || op == kShr) && !isBTWi(b, 0, 30)) return 0;
+    return isBTWi(foldBin(op, a, b), -2147483647, 2147483647);
+}
+
 // placeholder for IR-to-IR optimizations; runs on one function's IR before it is emitted
 int optimizeFunction() {
-    int numOptimized = 0;
-    return numOptimized;
+    int isOptimized = 0, i = 0;
+    while (i < irLen) {
+        if (i + 1 < irLen && irOp[i] == iAddrLocal && irOp[i+1] == iLoad) {
+            printf("; optimizing iAddrLocal followed by iLoad at %d\n", i);
+            irOp[i] = iPushLocal;
+            irB[i] = irA[i+1];
+            irOp[i+1] = iNoop;
+            isOptimized = 1;
+        } else if (i + 2 < irLen && irOp[i] == iPushLit && irOp[i+1] == iPushLit && irOp[i+2] == iBin
+                   && canFold(irA[i+2], irA[i], irA[i+1])) {
+            printf("; constant folding at %d\n", i);
+            irA[i] = foldBin(irA[i+2], irA[i], irA[i+1]);
+            irOp[i+1] = iNoop;
+            irOp[i+2] = iNoop;
+            isOptimized = 1;
+        }
+        i++;
+    }
+    return isOptimized;
 }
 
 void initIrNames() {
-    irNames[iPush] = "iPush";
+    irNames[iPushLit] = "iPushLit";
+    irNames[iPushReg] = "iPushReg";
     irNames[iAddrLocal] = "iAddrLocal";
     irNames[iAddrGlobal] = "iAddrGlobal";
     irNames[iAddrStr] = "iAddrStr";
+    irNames[iPushLocal] = "iPushLocal";
+    irNames[iPushGlobal] = "iPushGlobal";
+    irNames[iMovALit] = "iMovALit";
+    irNames[iMovAB] = "iMovAB";
     irNames[iLoad] = "iLoad";
     irNames[iStore] = "iStore";
     irNames[iDup] = "iDup";
@@ -499,7 +557,7 @@ void initIrNames() {
     irNames[iCall] = "iCall";
     irNames[iRet] = "iRet";
     irNames[iParam] = "iParam";
-    irNames[iZZZ] = "iZZZ";
+    irNames[iNoop] = "iNoop";
 }
 
 // Output IRs for analysis and debugging purposes
@@ -508,7 +566,7 @@ void outputIRs(int id) {
     printf("; _%s\n", symName[id], symName[id]);
     for (i = 0; i < irLen; i++) {
         char *irName = irNames[irOp[i]];
-        printf("; %d: %s %ld %ld %ld\n", i, irName, irA[i], irB[i], irC[i]);
+        printf("; %d: %s %d %d %d\n", i, irName, irA[i], irB[i], irC[i]);
     }
 }
 
@@ -583,7 +641,7 @@ void rv() {
 
 void scaleTop(int sz) {
     if (sz > 1) {
-        emit(iPush, sz, 0, 0);
+        emit(iPushLit, sz, 0, 0);
         emit(iBin, '*', 0, 0);
     }
 }
@@ -603,7 +661,7 @@ void arithOp(int op, int lt, int rt) {
     }
     else if (op == '-' && lt >= 8 && rt >= 8) {
         emit(iBin, '-', 0, 0);
-        emit(iPush, sizeOf(lt - 8), 0, 0);
+        emit(iPushLit, sizeOf(lt - 8), 0, 0);
         emit(iBin, '/', 0, 0);
         ty = tLong;
         return;
@@ -636,7 +694,7 @@ void call(int id) {
 void primary() {
     int id, n, i;
     if (tok == kNum) {
-        emit(iPush, tokVal, 0, 0);
+        emit(iPushLit, tokVal, 0, 0);
         ty = tInt; lv = 0;
         next();
     } else if (tok == kStr) {
@@ -651,7 +709,7 @@ void primary() {
         expect('(');
         n = sizeOf(stars(baseType()));
         expect(')');
-        emit(iPush, n, 0, 0);
+        emit(iPushLit, n, 0, 0);
         ty = tLong; lv = 0;
     } else if (tok == kId) {
         id = lookup(tokName);
@@ -659,7 +717,7 @@ void primary() {
         if (tok == '(') call(id);
         else if (id < 0) fatal("undefined identifier");
         else if (symKind[id] == sEnum) {
-            emit(iPush, symVal[id], 0, 0);
+            emit(iPushLit, symVal[id], 0, 0);
             ty = tInt; lv = 0;
         } else if (symKind[id] == sFunc) fatal("function used as a value");
         else {
@@ -685,12 +743,12 @@ void incDec(int op, int post) {
     if (post) {
         emit(iSwap, 0, 0, 0);                // [old addr]
         emit(iOver, 0, 0, 0);                // [old addr old]
-        emit(iPush, d, 0, 0);
+        emit(iPushLit, d, 0, 0);
         emit(iBin, '+', 0, 0);               // [old addr new]
         emit(iStore, t, 0, 0);               // [old new]
         emit(iDrop, 0, 0, 0);                // [old]
     } else {
-        emit(iPush, d, 0, 0);
+        emit(iPushLit, d, 0, 0);
         emit(iBin, '+', 0, 0);               // [addr new]
         emit(iStore, t, 0, 0);               // [new]
     }
@@ -733,7 +791,7 @@ void unary() {
         next();
         unary();
         rv();
-        emit(iPush, 0, 0, 0);
+        emit(iPushLit, 0, 0, 0);
         emit(iBin, kEq, 0, 0);
         ty = tInt;
     } else if (tok == '*') {
@@ -790,10 +848,10 @@ void binary(int minPrec) {
             binary(p + 1);
             rv();
             emit(op == kAnd ? iJz : iJnz, l1, 0, 0);
-            emit(iPush, op == kAnd, 0, 0);
+            emit(iPushLit, op == kAnd, 0, 0);
             emit(iJump, l2, 0, 0);
             emit(iLabel, l1, 0, 0);
-            emit(iPush, op == kOr, 0, 0);
+            emit(iPushLit, op == kOr, 0, 0);
             emit(iLabel, l2, 0, 0);
             ty = tInt;
         } else {
@@ -965,7 +1023,7 @@ void stmt() {
         if (tok != ';') {
             expr();
             rv();
-        } else emit(iPush, 0, 0, 0);
+        } else emit(iPushLit, 0, 0, 0);
         expect(';');
         emit(iRet, 0, 0, 0);
     } else if (tok == kBreak || tok == kContinue) {
@@ -1032,7 +1090,7 @@ void funcDecl(char *nm, int rt) {
     strPoolLen = 0;
     for (i = 0; i < n; i++) emit(iParam, symVal[save + i], i, 0);
     compound();
-    emit(iPush, 0, 0, 0);               // falling off the end returns 0
+    emit(iPushLit, 0, 0, 0);               // falling off the end returns 0
     emit(iRet, 0, 0, 0);
     while (optimizeFunction() > 0) {}
     emitFunction(id);

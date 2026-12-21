@@ -63,17 +63,22 @@ int locOff;    // bytes of locals allocated in the current function
 int brkLbl;
 int contLbl;
 int argRegs[6];
-char *regName[10];
+char *regName[16];
 
 // ---- intermediate representation ----
 // The parser emits IR for one function at a time; emitFunction turns it into FASM once the body is
 // parsed. The IR is for a stack machine: each op pops its operands and pushes its result, and a
 // statement leaves the stack as it found it. Ops take up to three operands, a, b and c.
 enum {
-    iPush,        // push the constant a
+    iPushLit,     // push the literal value a
+    iPushReg,     // push the register a
     iAddrLocal,   // push the address of the local at rbp+a (a is negative)
     iAddrGlobal,  // push the address of the global with symbol number a
     iAddrStr,     // push the address of string label a; its bytes are strPool[b .. b+c-1] (a 0 byte follows them)
+    iPushLocal,   // push the value of type b stored in the local at rbp+a
+    iPushGlobal,  // push the value of type b stored in the global with symbol number a
+    iMovALit,     // move literal value b to register a
+    iMovAB,       // move value from register B to register A
     iLoad,        // pop an address, push the value of type a stored there
     iStore,       // pop a value, pop an address, store the value as type a, push the value
     iDup,         // [x] -> [x x]
@@ -92,11 +97,13 @@ enum {
                   // c is the return type; push the result
     iRet,         // pop; return it
     iParam,       // store argument register b into the parameter at rbp+a
-    iZZZ          // sentinel value to mark the end of the enum
+    iNoop,        // no operation
 };
-int irLen;
-int irOp[65536], irA[65536], irB[65536], irC[65536];
-char *irNames[21];
+enum {
+    RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15
+};
+int irLen, irOp[65536], irA[65536], irB[65536], irC[65536];
+char *irNames[64];
 char strPool[262144];   // string literals; iAddrStr refers to them
 int strPoolLen;
 
