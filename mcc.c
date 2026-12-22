@@ -306,13 +306,14 @@ void next() {
 }
 
 // ---------------------------------------------------------------- intermediate representation
-// The parser appends ops to the IR (emit) for one function. emitFunction then prints FASM for
-// that function, so the IR is the only thing that knows how the stack machine is laid out.
+// The parser calls emit, which expands each op into register-level entries (see emit below) and
+// appends them to the IR. emitFunction then prints FASM for that function, so the IR is the only
+// thing that knows how the stack machine is laid out.
 // Every op works on the machine stack: operands are popped, the result is pushed. rax, rcx and
 // rdx are scratch registers, so values are never kept in them between ops.
 // ---- begin intermediate representation ----
 
-void emit(int op, long a, long b, long c) {
+void emitIR(int op, long a, long b, long c) {
     if (irLen >= IR_MAX) fatal("function too large");
     irOp[irLen] = op;
     irA[irLen] = a;
@@ -348,10 +349,8 @@ void signExt(int t) {                            // sign-extend rax from type t 
     else if (t == tInt) ins("movsxd rax,eax");
 }
 
-// pops right and left, pushes left <op> right
+// rax = left, rcx = right; leaves left <op> right in rax
 void emitBin(int op) {
-    ins("pop rcx"); // right
-    ins("pop rax"); // left
     if (op == '*') ins("imul rax,rcx");
     else if (op == '/' || op == '%') {
         ins("cqo");
@@ -366,120 +365,148 @@ void emitBin(int op) {
         printf("\tcmp rax,rcx\n\tset%s al\n", cmpName(op));
         ins("movzx rax,al");
     }
-    ins("push rax");
 }
 
-// System V call: the n arguments are on the stack (first one deepest) and are popped into
-// registers; rsp is aligned to 16 around the call by saving the old rsp on the (re-aligned) stack.
-void emitCall(int id, int n, int rt) {
-    while (n > 0) {
-        n--;
-        printf("\tpop %s\n", rn(argRegs[n]));
-    }
+// The arguments are already in their registers and the old rsp is already pushed twice (see emit).
+// rsp is aligned to 16 around the call by saving the old rsp on the (re-aligned) stack. Result in rax.
+void emitCall(int id, int rt) {
     ins("xor eax,eax");                          // al = 0 for variadic callees
-    ins("push rsp");
-    ins("push qword [rsp]");
     ins("and rsp,-16");
     printf("\tcall _%s\n", symName[id]);
     ins("mov rsp,[rsp+8]");
     signExt(rt);
-    ins("push rax");
 }
 
-void emitOp(int i) {
-    int op = irOp[i], s;
-    long a = irA[i], b = irB[i];
-    if (op == iPushLit) {
-        if (isBTWi(a, -1000000000, 1000000000)) {
-            printf("\tpush %ld\n", a);
-        } else {
-            printf("\tmov rax,%ld\n", a);
-            printf("\tpush rax\n");
-        }
-    } else if (op == iAddrLocal) {
-        printf("\tlea rax,[rbp%ld]\n", a);
-        ins("push rax");
-    } else if (op == iAddrGlobal) {
-        printf("\tlea rax,[_%s]\n", symName[a]);
-        ins("push rax");
-    } else if (op == iAddrStr) {
-        printf("\tlea rax,[L%ld]\n", a);
-        ins("push rax");
-    } else if (op == iPushLocal) {
-        s = sizeOf(b);
-        if (s == 8) {
-            printf("\tpush qword [rbp%ld]\n", a);
-        } else {
-            printf("\t%s rax,%s [rbp%ld]\n", loadOp(s), sizeName(s), a);
-            printf("\tpush rax\n");
-        }
-    } else if (op == iLoad) {
+// prints one IR op; the pushes and pops are already explicit iPushReg/iPopReg ops
+void emitOp(int op, long a, long b, long c) {
+    int s;
+    if (op == iPushLit) printf("\tpush %ld\n", a);
+    else if (op == iMovALit) printf("\tmov %s,%ld\n", rn(a), b);
+    else if (op == iMovAB) printf("\tmov %s,%s\n", rn(a), rn(b));
+    else if (op == iSubRsp) printf("\tsub rsp,%ld\n", a);
+    else if (op == iPushTop) printf("\tpush qword [rsp]\n");
+    else if (op == iPushReg) printf("\tpush %s\n", rn(a));
+    else if (op == iPopReg) printf("\tpop %s\n", rn(a));
+    else if (op == iAddrLocal) printf("\tlea rax,[rbp%ld]\n", a);
+    else if (op == iAddrGlobal) printf("\tlea rax,[_%s]\n", symName[a]);
+    else if (op == iAddrStr) printf("\tlea rax,[L%ld]\n", a);
+    else if (op == iPushLocal) printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a);
+    else if (op == iLoad) {
         s = sizeOf(a);
-        ins("pop rax");
         printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));
-        ins("push rax");
-    } else if (op == iStore) {
+    }
+    else if (op == iStore) {
         s = sizeOf(a);
-        ins("pop rax");
-        ins("pop rdx");
         printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax");
-        ins("push rax");
-    } else if (op == iDup) { ins("push qword [rsp]"); }
-    else if (op == iOver) { ins("push qword [rsp+8]"); }
-    else if (op == iSwap) {
-        ins("pop rax");
-        ins("pop rcx");
-        ins("push rax");
-        ins("push rcx");
-    } else if (op == iDrop) ins("add rsp,8");
+    }
+    else if (op == iDrop) ins("add rsp,8");
     else if (op == iBin) emitBin(a);
-    else if (op == iNeg) {
-        ins("pop rax");
-        ins("neg rax");
-        ins("push rax");
-    }
-    else if (op == iNot) {
-        ins("pop rax");
-        ins("not rax");
-        ins("push rax");
-    }
-    else if (op == iSext) {
-        ins("pop rax");
-        signExt(a);
-        ins("push rax");
-    }
+    else if (op == iNeg) ins("neg rax");
+    else if (op == iNot) ins("not rax");
+    else if (op == iSext) signExt(a);
     else if (op == iLabel) printf("L%ld:\n", a);
     else if (op == iJump) printf("\tjmp L%ld\n", a);
     else if (op == iJz) {
-        ins("pop rax");
         ins("test rax,rax");
         printf("\tje L%ld\n", a);
     }
     else if (op == iJnz) {
-        ins("pop rax");
         ins("test rax,rax");
         printf("\tjne L%ld\n", a);
     }
-    else if (op == iCall) emitCall(a, b, irC[i]);
-    else if (op == iRet) {
-        ins("pop rax");
-        ins("leave");
-        ins("ret");
-    }
+    else if (op == iCall) emitCall(a, c);
+    else if (op == iRet) ins("ret");
     else if (op == iParam) printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b]));
     else if (op == iIncMem) {
         s = sizeOf(a);
-        ins("pop rax");
-        if (irC[i] == 2) printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s));
+        if (c == 2) printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s));
         if (b == 1) printf("\tinc %s [rax]\n", sizeName(s));
         else if (b == -1) printf("\tdec %s [rax]\n", sizeName(s));
         else printf("\tadd %s [rax],%ld\n", sizeName(s), b);
-        if (irC[i] == 1) {
+        if (c == 1) {
             printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));   // reload, so a char wraps like the stored value
-            ins("push rax");
-        } else if (irC[i] == 2) ins("push rdx");
+        }
     }
     else if (op == iNoop) { printf("\t; iNoop\n"); }
+}
+
+// Each op the parser asks for is expanded here into register-level entries, so every push and pop
+// is an IR entry of its own (iPushReg/iPopReg). The op itself only works on rax, rcx and rdx.
+void popReg(int r) { emitIR(iPopReg, r, 0, 0); }
+void pushReg(int r) { emitIR(iPushReg, r, 0, 0); }
+
+// pops into rax, runs the op on rax, pushes rax
+void unaryOp(int op, long a, long b, long c) {
+    popReg(RAX);
+    emitIR(op, a, b, c);
+    pushReg(RAX);
+}
+
+void emit(int op, long a, long b, long c) {
+    int k;
+    if (op == iPushLit) {
+        if (isBTWi(a, -1000000000, 1000000000)) emitIR(iPushLit, a, 0, 0);
+        else {
+            emitIR(iMovALit, RAX, a, 0);
+            pushReg(RAX);
+        }
+    }
+    else if (op == iAddrLocal || op == iAddrGlobal || op == iAddrStr) {
+        emitIR(op, a, b, c);
+        pushReg(RAX);
+    }
+    else if (op == iPushLocal) {
+        emitIR(op, a, b, c);
+        pushReg(RAX);
+    }
+    else if (op == iLoad || op == iNeg || op == iNot || op == iSext) unaryOp(op, a, b, c);
+    else if (op == iJz || op == iJnz) {
+        popReg(RAX);
+        emitIR(op, a, b, c);
+    }
+    else if (op == iRet) {
+        popReg(RAX);                          // the return value
+        emitIR(iMovAB, RSP, RBP, 0);
+        popReg(RBP);
+        emitIR(iRet, 0, 0, 0);
+    }
+    else if (op == iStore) {
+        popReg(RAX);
+        popReg(RDX);
+        emitIR(op, a, b, c);
+        pushReg(RAX);
+    }
+    else if (op == iBin) {
+        popReg(RCX);
+        popReg(RAX);
+        emitIR(op, a, b, c);
+        pushReg(RAX);
+    }
+    else if (op == iDup) {
+        popReg(RAX);
+        pushReg(RAX);
+        pushReg(RAX);
+    }
+    else if (op == iSwap) {
+        popReg(RAX);
+        popReg(RCX);
+        pushReg(RAX);
+        pushReg(RCX);
+    }
+    else if (op == iCall) {
+        for (k = b - 1; k >= 0; k--) popReg(argRegs[k]);   // arguments, last one first
+        pushReg(RSP);                                      // saved rsp, used to restore it after the call
+        emitIR(iPushTop, 0, 0, 0);                         // second copy, so the restore works for either alignment
+        emitIR(op, a, b, c);
+        pushReg(RAX);
+    }
+    else if (op == iIncMem) {
+        popReg(RAX);
+        emitIR(op, a, b, c);
+        if (c == 1) pushReg(RAX);
+        else if (c == 2) pushReg(RDX);
+    }
+    else emitIR(op, a, b, c);
 }
 
 // string data is placed at the end of the function with postpone, like the rest of its data
@@ -524,41 +551,55 @@ int nextOp(int n) {
     return n;
 }
 
-// true if the literal at i, the literal after it and the iBin after that can be folded
-int canFold(int i) {
-    int j = nextOp(i + 1), k;
-    if (j >= irLen) return 0;
-    k = nextOp(j + 1);
-    if (k >= irLen) return 0;
-    if (irOp[j] != iPushLit || irOp[k] != iBin) return 0;
-    return canBeFolded(irA[k], irA[i], irA[j]);
-}
-
 // placeholder for IR-to-IR optimizations; runs on one function's IR before it is emitted
 int optimizeFunction() {
-    int isOptimized = 0, i = 0, n = 0, j, k;
+    int isOptimized = 0, i = 0, n = 0, j;
     while (i < irLen) {
         n = nextOp(i + 1);
         if (n >= irLen) { i++; continue; }
-        if (irOp[i] == iAddrLocal && irOp[n] == iLoad) {
-            printf("; optimizing iAddrLocal followed by iLoad at %d\n", i);
-            irOp[i] = iPushLocal;
-            irB[i] = irA[n];
+        else if ((irOp[i] == iPushReg) && (irOp[n] == iPopReg)) {
+            if (irA[i] == irA[n]) {
+                printf("; push/pop ->noop at %d\n", i);
+                irOp[i] = iNoop;
+                irOp[n] = iNoop;
+            } else {
+                printf("; push/pop ->mov at %d\n", i);
+                irB[i] = irA[i];
+                irA[i] = irA[n];
+                irOp[i] = iMovAB;
+                irOp[n] = iNoop;
+            }
+            isOptimized = 1;
+        } else if (irOp[i] == iPushLit && irOp[n] == iPopReg) {
+            printf("; pushLit/popReg -> movALit at %d\n", i);
+            irB[i] = irA[i];
+            irA[i] = irA[n];
+            irOp[i] = iMovALit;
             irOp[n] = iNoop;
             isOptimized = 1;
-        } else if (irOp[i] == iPushLit && canFold(i)) {
-            printf("; constant folding at %d\n", i);
-            j = nextOp(i + 1);
-            k = nextOp(j + 1);
-            irA[i] = foldBin(irA[k], irA[i], irA[j]);
-            irOp[j] = iNoop;
-            irOp[k] = iNoop;
-            isOptimized = 1;
-        } else if (irOp[i] == iIncMem && irOp[n] == iDrop) {
-            printf("; dropping the value of iIncMem at %d\n", i);
-            irC[i] = 0;
+        } else if ((irOp[i] == iPushReg || irOp[i] == iPushLit) && irOp[n] == iDrop) {
+            printf("; dropping the value pushed at %d\n", i);
+            irOp[i] = iNoop;
             irOp[n] = iNoop;
             isOptimized = 1;
+        } else if (irOp[i] == iAddrLocal && irOp[n] == iLoad) {
+            j = nextOp(n + 1);
+            if (j < irLen && irOp[j] == iPushReg && irA[j] == RAX) {
+                printf("; addrLocal/load -> pushLocal at %d\n", i);
+                irB[i] = irA[n];
+                irOp[i] = iPushLocal;
+                irOp[n] = iNoop;
+                isOptimized = 1;
+            }
+        } else if (irOp[i] == iIncMem && (irC[i] == 1 || irC[i] == 2) && irOp[n] == iPushReg && irA[n] == (irC[i] == 2 ? RDX : RAX)) {
+            j = nextOp(n + 1);
+            if (j < irLen && irOp[j] == iDrop) {
+                printf("; dropping the value of iIncMem at %d\n", i);
+                irC[i] = 0;
+                irOp[n] = iNoop;
+                irOp[j] = iNoop;
+                isOptimized = 1;
+            }
         }
         i++;
     }
@@ -579,7 +620,6 @@ void initIrNames() {
     irNames[iLoad] = "iLoad";
     irNames[iStore] = "iStore";
     irNames[iDup] = "iDup";
-    irNames[iOver] = "iOver";
     irNames[iSwap] = "iSwap";
     irNames[iDrop] = "iDrop";
     irNames[iBin] = "iBin";
@@ -595,6 +635,8 @@ void initIrNames() {
     irNames[iParam] = "iParam";
     irNames[iIncMem] = "iIncMem";
     irNames[iNoop] = "iNoop";
+    irNames[iSubRsp] = "iSubRsp";
+    irNames[iPushTop] = "iPushTop";
 }
 
 // Output IRs for analysis and debugging purposes
@@ -609,10 +651,7 @@ void outputIRs(int id) {
 void emitFunction(int id) {
     outputIRs(id);
     printf("if used _%s\n_%s:\n", symName[id], symName[id]);
-    ins("push rbp");
-    ins("mov rbp,rsp");
-    printf("\tsub rsp,%d\n", (locOff + 15) & ~15);
-    for (int i = 0; i < irLen; i++) { emitOp(i); }
+    for (int i = 0; i < irLen; i++) { emitOp(irOp[i], irA[i], irB[i], irC[i]); }
     for (int i = 0; i < irLen; i++) {
         if (irOp[i] == iAddrStr) emitString(irA[i], irB[i], irC[i]);
     }
@@ -855,7 +894,9 @@ void unary() {
 }
 
 void binary(int minPrec) {
-    int op, p, lt, rt, l1, l2;
+    int op, p, lt, rt, l1, l2, start, rstart, folded;
+    long lhs, rhs;
+    start = irLen;
     unary();
     while (prec(tok) >= minPrec) {
         op = tok;
@@ -879,10 +920,22 @@ void binary(int minPrec) {
         } else {
             rv();
             lt = ty;
+            rstart = irLen;
             binary(p + 1);
             rv();
             rt = ty;
+            // both operands are a single iPushLit: fold them after the iBin is emitted
+            folded = rstart == start + 1 && irLen == rstart + 1 && irOp[start] == iPushLit && irOp[rstart] == iPushLit;
+            if (folded) {
+                lhs = irA[start];
+                rhs = irA[rstart];
+                folded = canBeFolded(op, lhs, rhs);
+            }
             arithOp(op, lt, rt);
+            if (folded) {
+                irLen = start;
+                emit(iPushLit, foldBin(op, lhs, rhs), 0, 0);
+            }
         }
     }
 }
@@ -1099,7 +1152,7 @@ void enumDecl() {
 
 // parses the parameter list after the name; emits a function if a body follows
 void funcDecl(char *nm, int rt) {
-    int id = lookup(nm), save, n = 0, t, i, pid;
+    int id = lookup(nm), save, n = 0, t, i, pid, frame;
     if (id < 0 || symKind[id] != sFunc) id = addSym(nm, sFunc, rt, 0);
     save = nsym;
     locOff = 0;
@@ -1124,10 +1177,15 @@ void funcDecl(char *nm, int rt) {
     }
     irLen = 0;
     strPoolLen = 0;
+    pushReg(RBP);
+    emitIR(iMovAB, RBP, RSP, 0);
+    frame = irLen;
+    emitIR(iSubRsp, 0, 0, 0);             // frame size is patched in below, once locals are known
     for (i = 0; i < n; i++) emit(iParam, symVal[save + i], i, 0);
     compound();
     emit(iPushLit, 0, 0, 0);               // falling off the end returns 0
     emit(iRet, 0, 0, 0);
+    irA[frame] = (locOff + 15) & ~15;
     while (optimizeFunction() > 0) {}
     emitFunction(id);
     nsym = save;

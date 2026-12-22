@@ -86,7 +86,6 @@ enum {
     iLoad,        // pop an address, push the value of type a stored there
     iStore,       // pop a value, pop an address, store the value as type a, push the value
     iDup,         // [x] -> [x x]
-    iOver,        // [x y] -> [x y x]
     iSwap,        // [x y] -> [y x]
     iDrop,        // [x] -> []
     iBin,         // pop right and left, push left <a> right; a is an operator token
@@ -104,6 +103,8 @@ enum {
     iIncMem,      // pop an address; add delta b to the value of type a stored there; c: 0 pushes nothing,
                   // 1 pushes the new value, 2 pushes the old value
     iNoop,        // no operation
+    iSubRsp,      // subtract a from rsp (frame setup, lowered IR only)
+    iPushTop,     // push the qword at [rsp] (lowered IR only; a copy of the top of stack)
 };
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15
@@ -139,8 +140,8 @@ char *cmpName(int op);
 void ins(char *s);
 void signExt(int t);
 void emitBin(int op);
-void emitCall(int id, int n, int rt);
-void emitOp(int i);
+void emitCall(int id, int rt);
+void emitOp(int op, long a, long b, long c);
 void emitString(long label, long off, long len);
 void emitFunction(int id);
 int prec(int t);

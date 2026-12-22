@@ -213,31 +213,42 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   the parser.
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
   are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iDup`,
-  `iOver`, `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
+  `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
   `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
-  pops, as one `inc`/`dec`/`add` on memory. The enum in [mcc.h](mcc.h) also defines `iPushReg`,
-  `iPushGlobal`, `iMovALit` and `iMovAB`, which the parser does not produce yet. Operators follow
+  pops, as one `inc`/`dec`/`add` on memory. The enum in [mcc.h](mcc.h) also defines `iPushGlobal`,
+  which the parser does not produce yet. Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
   `rv()` emits `iLoad` to turn an address into a value. Assignment and compound assignment use
-  `iDup`, `iOver` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
+  `iDup` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
 - **Optimiser.** `optimizeFunction` runs over one function's IR before it is emitted. It makes
   these peephole rewrites on adjacent instructions:
-  - `iAddrLocal` + `iLoad` becomes `iPushLocal`, which loads the local directly from `[rbp+a]`.
-  - `iPushLit`, `iPushLit`, `iBin` is folded into one `iPushLit`, when the result fits in an int and
-    the operation cannot trap (no division by zero, shift counts 0..30).
-  - `iIncMem` followed by `iDrop` becomes `iIncMem` with mode 0, so a `++`/`--` statement pushes nothing.
+  - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
+  - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
+  - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
+  - `iAddrLocal` followed by `iLoad` and the `iPushReg RAX` that `iLoad` pushes become `iPushLocal`
+    and that push, so the value is loaded straight from the local (no `lea`).
+  - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
+  - `iIncMem` whose pushed value (the `iPushReg` after it) is dropped by `iDrop` becomes `iIncMem` with
+    mode 0, so a `++`/`--` statement pushes nothing. The push and the drop are both `iNoop`ed.
 
-  Folded or removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
-  (`; constant folding at N`), which is temporary and will be removed later.
+  Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
+  (`; optimizing iPushReg followed by iPopReg at N`), which is temporary and will be removed later.
+- **Constant folding.** `binary` in the parser folds `a <op> b` when both operands are a single
+  `iPushLit` and the result fits in an int and the operation cannot trap (no division by zero, shift
+  counts 0..30). It emits one `iPushLit` in place of the operands and the `iBin`.
+- **Register-level IR.** The parser calls `emit`, which expands each op into register-level entries
+  (`iPushReg`, `iPopReg`, `iMovALit`, `iMovAB`, `iSubRsp`, `iPushTop` and the other ops that work on
+  `rax`, `rcx` and `rdx`). Every push and pop is therefore its own IR entry. The prologue
+  (`push rbp; mov rbp,rsp; sub rsp,N`) and the return (`mov rsp,rbp; pop rbp; ret`) are explicit too.
 - **Backend.** Scratch registers are `rax`, `rcx` and `rdx`, so the generated code pushes and pops
   intermediate values on the machine stack. There is no register allocation.
 - **Types** are small integers: base type 1..4 (`char`, `int`, `long`, `void`) plus 8 per level of
   pointer.
 - **Calls** follow the System V convention (up to 6 register arguments). Arguments are pushed in
-  order, then popped into registers by `iCall`. `rsp` is aligned to 16 around each call by saving
-  it on the re-aligned stack.
+  order, then popped into registers by `emit` before `iCall`. `rsp` is aligned to 16 around each call by saving
+  it on the re-aligned stack (`emit` pushes `rsp` and then a copy of it, `iPushTop`).
 - **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
   popped back at the end of each scope.
 - **Strings.** Each function has its own string pool. The bytes are emitted with `postpone` inside
