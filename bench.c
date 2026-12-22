@@ -1,5 +1,5 @@
-enum { N = 1000000000 };
+int mil(int n) { return n*1000*1000; }
 void main() {
-    long i; i = N;
+    long i = mil(1000);
     while (i) { i--; }
 }
