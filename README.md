@@ -229,6 +229,8 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
   - `iAddrLocal` followed by `iLoad` and the `iPushReg RAX` that `iLoad` pushes become `iPushLocal`
     and that push, so the value is loaded straight from the local (no `lea`).
+  - `iPushReg R`, then `iMovALit R2,v` (a different register), then `iPopReg R` cancel the push and pop,
+    since the `iMovALit` does not touch `R` or the stack.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
   - `iIncMem` whose pushed value (the `iPushReg` after it) is dropped by `iDrop` becomes `iIncMem` with
     mode 0, so a `++`/`--` statement pushes nothing. The push and the drop are both `iNoop`ed.

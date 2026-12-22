@@ -427,7 +427,8 @@ void emitOp(int op, long a, long b, long c) {
             printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));   // reload, so a char wraps like the stored value
         }
     }
-    else if (op == iNoop) { printf("\t; iNoop\n"); }
+    // else if (op == iNoop) { printf("\t; iNoop\n"); }
+    else if (op == iNoop) {}
 }
 
 // Each op the parser asks for is expanded here into register-level entries, so every push and pop
@@ -570,6 +571,14 @@ int optimizeFunction() {
                 irOp[n] = iNoop;
             }
             isOptimized = 1;
+        } else if (irOp[i] == iPushReg && irOp[n] == iMovALit && irA[n] != irA[i]) {
+            j = nextOp(n + 1);
+            if (j < irLen && irOp[j] == iPopReg && irA[j] == irA[i]) {
+                printf("; push/pop around movALit ->noop at %d\n", i);
+                irOp[i] = iNoop;
+                irOp[j] = iNoop;
+                isOptimized = 1;
+            }
         } else if (irOp[i] == iPushLit && irOp[n] == iPopReg) {
             printf("; pushLit/popReg -> movALit at %d\n", i);
             irB[i] = irA[i];
