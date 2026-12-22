@@ -25,6 +25,7 @@ make          # builds ./mcc
 make check    # mcc compiles itself again; the two assembly files must be identical
 make test     # unit tests, dead-code removal and error-message tests
 make clean
+make build SRC=prog   # compiles prog.c to ./prog (SRC must be set; it is the file name without .c)
 ```
 
 Bootstrap stages:
@@ -39,7 +40,7 @@ Bootstrap stages:
 
 `make test` runs:
 
-1. the unit tests in `test.c` (about 330 checks: literals, operators, constant expressions,
+1. the unit tests in `test.c` (about 340 checks: literals, operators, constant expressions,
    comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
    and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
    (`gcc -w -o t test.c`), which is how the expected values were validated;
@@ -65,8 +66,9 @@ The output is ordinary FASM source and worth reading. Locals are numeric offsets
 equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
 functions that nothing calls, including most of the runtime.
 
-`mcc` finds its runtime by reading `mcc.c` from the directory of its own executable, so keep
-`mcc.c` next to the `mcc` binary (or run it from that directory).
+`mcc`'s runtime library is built-in from `mcc.c`: the region between `#ifdef __MCC__` and `#endrt`. Any functions not used are not included in the output executable.
+
+`mcc` supports the standard `argc` and `argv` parameters for main, but they are optional.
 
 Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions
 that are declared but never defined are reported by fasm (`undefined symbol`).
@@ -236,7 +238,8 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
     mode 0, so a `++`/`--` statement pushes nothing. The push and the drop are both `iNoop`ed.
 
   Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
-  (`; optimizing iPushReg followed by iPopReg at N`), which is temporary and will be removed later.
+  giving the rule and the IR index (for example `; push/pop ->noop at 12`). These comments are
+  temporary and will be removed later.
 - **Constant folding.** `binary` in the parser folds `a <op> b` when both operands are a single
   `iPushLit` and the result fits in an int and the operation cannot trap (no division by zero, shift
   counts 0..30). It emits one `iPushLit` in place of the operands and the `iBin`.
