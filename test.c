@@ -24,13 +24,15 @@ void checkStr(char *got, char *want, char *what) {
 // ---------------------------------------------------------------- globals and helpers
 
 enum { A = 3, B, C = 10, D };
+int egarr[D];
 
 int gi;
 char gc;
 long gl;
-int garr[8];
-char gbuf[16];
-long glarr[4];
+enum { GARR_LEN = 8, GBUF_LEN = 16, GLARR_LEN = 4 };
+int garr[GARR_LEN];
+char gbuf[GBUF_LEN];
+long glarr[GLARR_LEN];
 int *gp;
 int counter;
 
@@ -70,6 +72,11 @@ int relIf(int a, int b) {
 // ---------------------------------------------------------------- tests
 
 void testLiterals() {
+    char eloc[B];
+    eloc[B - 1] = 7;
+    check(eloc[B - 1], 7, "enum-sized local array");
+    egarr[D - 1] = 5;
+    check(egarr[D - 1], 5, "enum-sized global array");
     check(42, 42, "decimal");
     check(0x1F, 31, "hex");
     check(0xff, 255, "hex lower case");
@@ -340,6 +347,13 @@ void testAssignment() {
     c = 127;
     c++;
     check(c, -128, "char wraps");
+    c = 127;
+    check(++c, -128, "char pre-increment value wraps");
+    c = 127;
+    check(c++, 127, "char post-increment value");
+    check(c, -128, "char post-increment stores");
+    c = -128;
+    check(--c, 127, "char pre-decrement value wraps");
     c = 200;
     check(c, -56, "char holds 8 bits, signed");
     k = c;
@@ -350,6 +364,11 @@ void testAssignment() {
     l += 5;
     l -= 3;
     check(l - (l >> 1 << 1), 0, "long += and -=");
+    l = 40;
+    check(l++, 40, "long post-increment value");
+    check(l, 41, "long post-increment stores");
+    check(++l, 42, "long pre-increment value");
+    check(--l, 41, "long pre-decrement value");
 }
 
 void testTypes() {

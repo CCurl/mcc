@@ -214,18 +214,20 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
   are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iDup`,
   `iOver`, `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
-  `iCall`, `iRet`, `iParam` and `iNoop`. The enum in [mcc.h](mcc.h) also defines `iPushReg`,
+  `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
+  pops, as one `inc`/`dec`/`add` on memory. The enum in [mcc.h](mcc.h) also defines `iPushReg`,
   `iPushGlobal`, `iMovALit` and `iMovAB`, which the parser does not produce yet. Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
-  `rv()` emits `iLoad` to turn an address into a value. Assignment, `++`/`--` and compound
-  assignment use `iDup`, `iOver` and `iSwap` to keep the address for the store.
+  `rv()` emits `iLoad` to turn an address into a value. Assignment and compound assignment use
+  `iDup`, `iOver` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
 - **Optimiser.** `optimizeFunction` runs over one function's IR before it is emitted. It makes
   these peephole rewrites on adjacent instructions:
   - `iAddrLocal` + `iLoad` becomes `iPushLocal`, which loads the local directly from `[rbp+a]`.
   - `iPushLit`, `iPushLit`, `iBin` is folded into one `iPushLit`, when the result fits in an int and
     the operation cannot trap (no division by zero, shift counts 0..30).
+  - `iIncMem` followed by `iDrop` becomes `iIncMem` with mode 0, so a `++`/`--` statement pushes nothing.
 
   Folded or removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
   (`; constant folding at N`), which is temporary and will be removed later.

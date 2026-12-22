@@ -33,26 +33,29 @@ enum { sKw, sGlobal, sLocal, sEnum, sFunc };
 // types: base type (1..4) + 8 per level of pointer, so t >= 8 means pointer
 enum { tChar = 1, tInt, tLong, tVoid };
 
+// ---- capacities of the global arrays ----
+enum {
+    INC_DEPTH_MAX = 8, TOK_NAME_MAX = 64, STR_BUF_MAX = 4096,
+    POOL_MAX = 131072, SYM_MAX = 2000, ARG_REGS_MAX = 6, REG_NAMES_MAX = 16,
+    IR_MAX = 65536, IR_NAMES_MAX = 64, STR_POOL_MAX = 262144
+};
+
 // ---- lexer state ----
-char *src;
-char *incStack[8];
-int incDepth;
-int tok;
-int tokVal;
-int tokLen;
-char tokName[64];
-char strBuf[4096];
+char *src, *incStack[INC_DEPTH_MAX];
+int incDepth, tok, tokVal, tokLen;
+char tokName[TOK_NAME_MAX];
+char strBuf[STR_BUF_MAX];
 int line;
 int rtOnly;    // 1 while compiling just the runtime region of mcc.c
 
 // ---- symbol table (keywords, enum constants, globals, functions, then locals) ----
-char pool[131072];
+char pool[POOL_MAX];
 int poolLen;
-char *symName[2000];
-int symKind[2000];
-int symType[2000];
-int symVal[2000];    // enum value, local offset, global size in bytes
-int symArr[2000];
+char *symName[SYM_MAX];
+int symKind[SYM_MAX];
+int symType[SYM_MAX];
+int symVal[SYM_MAX];    // enum value, local offset, global size in bytes
+int symArr[SYM_MAX];
 int nsym;
 
 // ---- parser state ----
@@ -62,8 +65,8 @@ int labelCnt;
 int locOff;    // bytes of locals allocated in the current function
 int brkLbl;
 int contLbl;
-int argRegs[6];
-char *regName[16];
+int argRegs[ARG_REGS_MAX];
+char *regName[REG_NAMES_MAX];
 
 // ---- intermediate representation ----
 // The parser emits IR for one function at a time; emitFunction turns it into FASM once the body is
@@ -72,6 +75,7 @@ char *regName[16];
 enum {
     iPushLit,     // push the literal value a
     iPushReg,     // push the register a
+    iPopReg,      // pop the top into register a
     iAddrLocal,   // push the address of the local at rbp+a (a is negative)
     iAddrGlobal,  // push the address of the global with symbol number a
     iAddrStr,     // push the address of string label a; its bytes are strPool[b .. b+c-1] (a 0 byte follows them)
@@ -97,14 +101,16 @@ enum {
                   // c is the return type; push the result
     iRet,         // pop; return it
     iParam,       // store argument register b into the parameter at rbp+a
+    iIncMem,      // pop an address; add delta b to the value of type a stored there; c: 0 pushes nothing,
+                  // 1 pushes the new value, 2 pushes the old value
     iNoop,        // no operation
 };
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15
 };
-int irLen, irOp[65536], irA[65536], irB[65536], irC[65536];
-char *irNames[64];
-char strPool[262144];   // string literals; iAddrStr refers to them
+int irLen, irOp[IR_MAX], irA[IR_MAX], irB[IR_MAX], irC[IR_MAX];
+char *irNames[IR_NAMES_MAX];
+char strPool[STR_POOL_MAX];   // string literals; iAddrStr refers to them
 int strPoolLen;
 
 // ---- functions ----

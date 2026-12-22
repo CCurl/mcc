@@ -12,7 +12,8 @@
 #ifdef __MCC__
 long syscall(long n, long a, long b, long c);
 
-char outBuf[65536];
+enum { OUT_BUF_MAX = 65536 };
+char outBuf[OUT_BUF_MAX];
 int outLen;
 long heapEnd;
 
@@ -70,7 +71,7 @@ char *strcpy(char *d, char *s) {
 void putCh(int fd, int c) {
     char ch = c;
     if (fd != 1) { write(fd, &ch, 1); return; }
-    if (outLen >= 65536) flushOut();
+    if (outLen >= OUT_BUF_MAX) flushOut();
     outBuf[outLen++] = c;
 }
 
@@ -157,7 +158,7 @@ char *readFile(char *name) {
 }
 
 int addSym(char *name, int kind, int type, int val) {
-    if (nsym >= 2000 || poolLen + strlen(name) + 1 >= 131072) fatal("symbol table full");
+    if (nsym >= SYM_MAX || poolLen + strlen(name) + 1 >= POOL_MAX) fatal("symbol table full");
     strcpy(pool + poolLen, name);
     symName[nsym] = pool + poolLen;
     poolLen += strlen(name) + 1;
@@ -169,8 +170,7 @@ int addSym(char *name, int kind, int type, int val) {
 }
 
 int lookup(char *name) {
-    int i;
-    for (i = nsym - 1; i >= 0; i--)
+    for (int i = nsym - 1; i >= 0; i--)
         if (strcmp(symName[i], name) == 0) return i;
     return -1;
 }
@@ -204,7 +204,7 @@ void directive() {
         while (*src && *src != '"') name[n++] = *src++;
         name[n] = 0;
         while (*src && *src != '\n') src++;
-        if (incDepth >= 8) fatal("includes nested too deeply");
+        if (incDepth >= INC_DEPTH_MAX) fatal("includes nested too deeply");
         incStack[incDepth++] = src;
         src = readFile(name);
     } else if (rtOnly && strncmp(src, "endrt", 5) == 0) {
@@ -253,7 +253,7 @@ void next() {
     if (isAlpha(c)) {
         n = 0;
         while (isAlpha(*src) || isDigit(*src)) {
-            if (n >= 63) fatal("identifier too long");
+            if (n >= TOK_NAME_MAX - 1) fatal("identifier too long");
             tokName[n++] = *src++;
         }
         tokName[n] = 0;
@@ -286,7 +286,7 @@ void next() {
         src++;
         n = 0;
         while (*src != '"') {
-            if (*src == 0 || n >= 4095) fatal("bad string literal");
+            if (*src == 0 || n >= STR_BUF_MAX - 1) fatal("bad string literal");
             c = *src++;
             if (c == '\\') c = esc(*src++);
             strBuf[n++] = c;
@@ -313,7 +313,7 @@ void next() {
 // ---- begin intermediate representation ----
 
 void emit(int op, long a, long b, long c) {
-    if (irLen >= 65536) fatal("function too large");
+    if (irLen >= IR_MAX) fatal("function too large");
     irOp[irLen] = op;
     irA[irLen] = a;
     irB[irLen] = b;
@@ -322,7 +322,6 @@ void emit(int op, long a, long b, long c) {
 }
 
 void ins(char *s) { printf("\t%s\n", s); }
-
 char *rn(int r) { return regName[r]; }
 char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
 char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
@@ -351,8 +350,8 @@ void signExt(int t) {                            // sign-extend rax from type t 
 
 // pops right and left, pushes left <op> right
 void emitBin(int op) {
-    ins("pop rcx");
-    ins("pop rax");
+    ins("pop rcx"); // right
+    ins("pop rax"); // left
     if (op == '*') ins("imul rax,rcx");
     else if (op == '/' || op == '%') {
         ins("cqo");
@@ -468,6 +467,18 @@ void emitOp(int i) {
         ins("ret");
     }
     else if (op == iParam) printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b]));
+    else if (op == iIncMem) {
+        s = sizeOf(a);
+        ins("pop rax");
+        if (irC[i] == 2) printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s));
+        if (b == 1) printf("\tinc %s [rax]\n", sizeName(s));
+        else if (b == -1) printf("\tdec %s [rax]\n", sizeName(s));
+        else printf("\tadd %s [rax],%ld\n", sizeName(s), b);
+        if (irC[i] == 1) {
+            printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));   // reload, so a char wraps like the stored value
+            ins("push rax");
+        } else if (irC[i] == 2) ins("push rdx");
+    }
     else if (op == iNoop) { printf("\t; iNoop\n"); }
 }
 
@@ -501,28 +512,52 @@ long foldBin(int op, long a, long b) {
 
 // operands are ints, so the only folds that can go wrong are division by zero, out-of-range
 // shift counts, and a result that does not fit in an int (irA is an int)
-int canFold(int op, long a, long b) {
+int canBeFolded(int op, long a, long b) {
     if ((op == '/' || op == '%') && b == 0) return 0;
     if ((op == kShl || op == kShr) && !isBTWi(b, 0, 30)) return 0;
     return isBTWi(foldBin(op, a, b), -2147483647, 2147483647);
 }
 
+// index of the first instruction at or after n that is not an iNoop (irLen if there is none)
+int nextOp(int n) {
+    while (n < irLen && irOp[n] == iNoop) { n++; }
+    return n;
+}
+
+// true if the literal at i, the literal after it and the iBin after that can be folded
+int canFold(int i) {
+    int j = nextOp(i + 1), k;
+    if (j >= irLen) return 0;
+    k = nextOp(j + 1);
+    if (k >= irLen) return 0;
+    if (irOp[j] != iPushLit || irOp[k] != iBin) return 0;
+    return canBeFolded(irA[k], irA[i], irA[j]);
+}
+
 // placeholder for IR-to-IR optimizations; runs on one function's IR before it is emitted
 int optimizeFunction() {
-    int isOptimized = 0, i = 0;
+    int isOptimized = 0, i = 0, n = 0, j, k;
     while (i < irLen) {
-        if (i + 1 < irLen && irOp[i] == iAddrLocal && irOp[i+1] == iLoad) {
+        n = nextOp(i + 1);
+        if (n >= irLen) { i++; continue; }
+        if (irOp[i] == iAddrLocal && irOp[n] == iLoad) {
             printf("; optimizing iAddrLocal followed by iLoad at %d\n", i);
             irOp[i] = iPushLocal;
-            irB[i] = irA[i+1];
-            irOp[i+1] = iNoop;
+            irB[i] = irA[n];
+            irOp[n] = iNoop;
             isOptimized = 1;
-        } else if (i + 2 < irLen && irOp[i] == iPushLit && irOp[i+1] == iPushLit && irOp[i+2] == iBin
-                   && canFold(irA[i+2], irA[i], irA[i+1])) {
+        } else if (irOp[i] == iPushLit && canFold(i)) {
             printf("; constant folding at %d\n", i);
-            irA[i] = foldBin(irA[i+2], irA[i], irA[i+1]);
-            irOp[i+1] = iNoop;
-            irOp[i+2] = iNoop;
+            j = nextOp(i + 1);
+            k = nextOp(j + 1);
+            irA[i] = foldBin(irA[k], irA[i], irA[j]);
+            irOp[j] = iNoop;
+            irOp[k] = iNoop;
+            isOptimized = 1;
+        } else if (irOp[i] == iIncMem && irOp[n] == iDrop) {
+            printf("; dropping the value of iIncMem at %d\n", i);
+            irC[i] = 0;
+            irOp[n] = iNoop;
             isOptimized = 1;
         }
         i++;
@@ -533,6 +568,7 @@ int optimizeFunction() {
 void initIrNames() {
     irNames[iPushLit] = "iPushLit";
     irNames[iPushReg] = "iPushReg";
+    irNames[iPopReg] = "iPopReg";
     irNames[iAddrLocal] = "iAddrLocal";
     irNames[iAddrGlobal] = "iAddrGlobal";
     irNames[iAddrStr] = "iAddrStr";
@@ -557,14 +593,14 @@ void initIrNames() {
     irNames[iCall] = "iCall";
     irNames[iRet] = "iRet";
     irNames[iParam] = "iParam";
+    irNames[iIncMem] = "iIncMem";
     irNames[iNoop] = "iNoop";
 }
 
 // Output IRs for analysis and debugging purposes
 void outputIRs(int id) {
-    int i;
     printf("; _%s\n", symName[id], symName[id]);
-    for (i = 0; i < irLen; i++) {
+    for (int i = 0; i < irLen; i++) {
         char *irName = irNames[irOp[i]];
         printf("; %d: %s %d %d %d\n", i, irName, irA[i], irB[i], irC[i]);
     }
@@ -572,13 +608,12 @@ void outputIRs(int id) {
 
 void emitFunction(int id) {
     outputIRs(id);
-    int i;
     printf("if used _%s\n_%s:\n", symName[id], symName[id]);
     ins("push rbp");
     ins("mov rbp,rsp");
     printf("\tsub rsp,%d\n", (locOff + 15) & ~15);
-    for (i = 0; i < irLen; i++) { emitOp(i); }
-    for (i = 0; i < irLen; i++) {
+    for (int i = 0; i < irLen; i++) { emitOp(i); }
+    for (int i = 0; i < irLen; i++) {
         if (irOp[i] == iAddrStr) emitString(irA[i], irB[i], irC[i]);
     }
     printf("end if\n");
@@ -685,7 +720,7 @@ void call(int id) {
         else break;
     }
     expect(')');
-    if (n > 6) fatal("too many arguments");
+    if (n > ARG_REGS_MAX) fatal("too many arguments");
     emit(iCall, id, n, rt);
     ty = rt;
     lv = 0;
@@ -698,7 +733,7 @@ void primary() {
         ty = tInt; lv = 0;
         next();
     } else if (tok == kStr) {
-        if (strPoolLen + tokLen >= 262144) fatal("string literals too large");
+        if (strPoolLen + tokLen >= STR_POOL_MAX) fatal("string literals too large");
         n = newLbl();
         emit(iAddrStr, n, strPoolLen, tokLen);
         for (i = 0; i < tokLen; i++) strPool[strPoolLen++] = strBuf[i];
@@ -738,20 +773,7 @@ void incDec(int op, int post) {
     if (!lv) fatal("lvalue required");
     if (t >= 8) d = sizeOf(t - 8);
     if (op == kDec) d = -d;
-    emit(iDup, 0, 0, 0);
-    emit(iLoad, t, 0, 0);                    // [addr old]
-    if (post) {
-        emit(iSwap, 0, 0, 0);                // [old addr]
-        emit(iOver, 0, 0, 0);                // [old addr old]
-        emit(iPushLit, d, 0, 0);
-        emit(iBin, '+', 0, 0);               // [old addr new]
-        emit(iStore, t, 0, 0);               // [old new]
-        emit(iDrop, 0, 0, 0);                // [old]
-    } else {
-        emit(iPushLit, d, 0, 0);
-        emit(iBin, '+', 0, 0);               // [addr new]
-        emit(iStore, t, 0, 0);               // [new]
-    }
+    emit(iIncMem, t, d, post ? 2 : 1);       // [addr] -> [old] or [new]
     lv = 0;
     ty = t;
 }
@@ -916,6 +938,21 @@ void condJump(int target) {
     emit(iJz, target, 0, 0);
 }
 
+// array dimension: an integer literal or an enum constant (consumes the token)
+int arrayDim() {
+    int n, id;
+    if (tok == kId) {
+        id = lookup(tokName);
+        if (id < 0 || symKind[id] != sEnum) fatal("array size must be a constant");
+        n = symVal[id];
+        next();
+    } else {
+        n = tokVal;
+        expect(kNum);
+    }
+    return n;
+}
+
 void localDecl() {
     int bt = baseType(), t, id, n, sz;
     while (1) {
@@ -926,8 +963,7 @@ void localDecl() {
         sz = 8;
         if (tok == '[') {
             next();
-            n = tokVal;
-            expect(kNum);
+            n = arrayDim();
             expect(']');
             symArr[id] = 1;
             sz = (n * sizeOf(t) + 7) & ~7;
@@ -1080,7 +1116,7 @@ void funcDecl(char *nm, int rt) {
         if (tok == ',') next();
     }
     expect(')');
-    if (n > 6) fatal("too many parameters");
+    if (n > ARG_REGS_MAX) fatal("too many parameters");
     if (tok == ';') {
         next();
         nsym = save;
@@ -1099,7 +1135,7 @@ void funcDecl(char *nm, int rt) {
 
 void topLevel() {
     int bt, t, id, n;
-    char nm[64];
+    char nm[TOK_NAME_MAX];
     if (tok == kEnum) { enumDecl(); return; }
     bt = baseType();
     while (1) {
@@ -1111,8 +1147,7 @@ void topLevel() {
         n = 0;
         if (tok == '[') {
             next();
-            n = tokVal;
-            expect(kNum);
+            n = arrayDim();
             expect(']');
         }
         id = addSym(nm, sGlobal, t, (n > 0 ? n : 1) * sizeOf(t));
