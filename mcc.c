@@ -1079,10 +1079,18 @@ void compileFile(char *path) {
     while (tok != kEof) topLevel();
 }
 
+// syscall(n, a, b, c) is the only code not written in C
+void createSyscall() {
+    printf("if used _syscall\n");
+    printf("_syscall:\n\tmov rax,rdi\n\tmov rdi,rsi\n\tmov rsi,rdx\n\tmov rdx,rcx\n");
+    printf("\tsyscall\n\tret\n");
+    printf("end if\n");
+}
+
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
 int main(int argc, char **argv) {
     if (argc < 2) {
-        dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file\n");
+        dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file && chmod +x file\n");
         return 1;
     }
     initSyms();
@@ -1090,11 +1098,13 @@ int main(int argc, char **argv) {
     addSym("syscall", sFunc, tLong, 0);
     printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
     printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
-    // syscall(n, a, b, c) is the only code not written in C
-    printf("if used _syscall\n_syscall:\n\tmov rax,rdi\n\tmov rdi,rsi\n\tmov rsi,rdx\n\tmov rdx,rcx\n\tsyscall\n\tret\nend if\n");
+    createSyscall();
     compileFile(argv[1]);
-    printf("postpone { segment readable writeable }\n");
+    printf("segment readable writeable\nalign 8\n");
     for (int i = 0; i < nsym; i++)
-        if (symKind[i] == sGlobal) printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
+        if (symKind[i] == sGlobal) {
+            printf("_%s rb %d\n", symName[i], symVal[i]);
+            if (symVal[i]%8 != 0) { printf("align 8\n"); }
+        }
     return 0;
 }
