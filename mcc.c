@@ -1085,6 +1085,7 @@ void createSyscall() {
     printf("_syscall:\n\tmov rax,rdi\n\tmov rdi,rsi\n\tmov rsi,rdx\n\tmov rdx,rcx\n");
     printf("\tsyscall\n\tret\n");
     printf("end if\n");
+    addSym("syscall", sFunc, tLong, 0);
 }
 
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
@@ -1095,7 +1096,6 @@ int main(int argc, char **argv) {
     }
     initSyms();
     initIrNames();
-    addSym("syscall", sFunc, tLong, 0);
     printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
     printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
     createSyscall();
