@@ -55,23 +55,17 @@ When adding a test, run it under gcc first so the expected value is confirmed in
 ## Usage
 
 ```
-./mcc prog.c > prog.asm
-fasm prog.asm prog
-chmod +x prog        # fasm does not set the executable bit
+# NOTE: fasm does not set the executable bit
+./mcc prog.c > prog.asm && fasm prog.asm prog
+chmod +x prog
 ./prog
 ```
 
-The output is ordinary FASM source and worth reading. Locals are numeric offsets from `rbp`
-(`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are
-equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out
-functions that nothing calls, including most of the runtime.
-
-`mcc`'s runtime library is built-in from `mcc.c`: the region between `#ifdef __MCC__` and `#endrt`. Any functions not used are not included in the output executable.
+The output is ordinary FASM source and worth reading. Locals are numeric offsets from `rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out functions that nothing calls, including most of the runtime.
 
 `mcc` supports the standard `argc` and `argv` parameters for main, but they are optional.
 
-Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions
-that are declared but never defined are reported by fasm (`undefined symbol`).
+Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions that are declared but never defined are reported by fasm (`undefined symbol`).
 
 ## The C subset
 
@@ -93,7 +87,7 @@ compound assignment other than `+=` and `-=`, string concatenation, `#define`, `
 (use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
 (write `()`).
 
-Other behaviour to know about:
+Other behaviours to know about:
 
 - Single pass over the source, no type checking. Pointer arithmetic is scaled; everything else is
   64-bit, so `int` arithmetic does not wrap at 32 bits.
@@ -194,8 +188,18 @@ declared function and at most 6 arguments; functions have at most 6 parameters; 
 
 ## Runtime
 
-The runtime is the region at the top of `mcc.c` between `#ifdef __MCC__` and `#endrt`. gcc skips
-it; mcc compiles it in front of every program (and skips it when the program is `mcc.c` itself).
+The runtime "library" is the region at the top of `mcc.c` between `#ifdef __MCC__` and `#endrt`. gcc skips it; `mcc` compiles it in front of every program (and skips it when the program is `mcc.c` itself).
+
+NOTE: since the runtime code from `mcc.c` is compiled into every program, the `mcc.c` file needs to be accessible. `mcc` expects to find it in the current folder, or, when the path to mcc is used, the same folder as the `mcc` executable.
+
+For example:
+```shell
+cp -u -p mcc mcc.c ~/bin    # Assume ~/bin is on the PATH
+
+~/bin/mcc pgm.c > pgm.asm   # looks for mcc.c in ~/bin
+
+mcc pgm.c > pgm.asm         # looks for mcc.c in the current folder
+```
 
 Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`, `strcmp`,
 `strncmp`, `strcpy`, `printf`, `dprintf`.

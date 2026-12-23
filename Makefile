@@ -49,4 +49,7 @@ bench: bench.c mcc
 build: ./mcc $(SRC).c
 	./mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
 
-.PHONY: all check test clean build
+bin:
+	cp -u -p mcc mcc.c ~/bin/
+
+.PHONY: all check test clean build bin
