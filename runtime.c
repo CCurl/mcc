@@ -2,6 +2,18 @@
 // A program gets it with #include "runtime.c". mcc.c includes it too, so under gcc the
 // runtime's functions are used in place of libc's.
 
+// Linux constants under their standard names. Flag and mode values are hex because mcc has no octal
+// literals (S_IRUSR is 0x100, which is octal 0400; O_CREAT is 0x40, which is octal 0100; and so on).
+// Syscall numbers are decimal, as in the kernel's table.
+
+enum { O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_CREAT = 0x40, O_TRUNC = 0x200 };
+enum { S_IRUSR = 0x100, S_IWUSR = 0x80, S_IRGRP = 0x20, S_IWGRP = 0x10, S_IROTH = 0x4, S_IWOTH = 0x2 };
+enum { SEEK_SET = 0, SEEK_END = 2 };
+enum {
+    SYS_read = 0, SYS_write = 1, SYS_open = 2, SYS_close = 3, SYS_lseek = 8, SYS_brk = 12,
+    SYS_exit = 60, SYS_unlink = 87
+};
+
 #ifdef __MCC__
 
 long syscall(long n, long a, long b, long c);
@@ -11,11 +23,11 @@ char outBuf[OUT_BUF_MAX];
 int outLen;
 long heapEnd;
 
-long write(int fd, char *buf, long n) { return syscall(1, fd, buf, n); }
-long read(int fd, char *buf, long n) { return syscall(0, fd, buf, n); }
-int open(char *path, int flags) { return syscall(2, path, flags, 0); }
-int close(int fd) { return syscall(3, fd, 0, 0); }
-long lseek(int fd, long off, int whence) { return syscall(8, fd, off, whence); }
+long write(int fd, char *buf, long n) { return syscall(SYS_write, fd, buf, n); }
+long read(int fd, char *buf, long n) { return syscall(SYS_read, fd, buf, n); }
+int open(char *path, int flags, int mode) { return syscall(SYS_open, path, flags, mode); }
+int close(int fd) { return syscall(SYS_close, fd, 0, 0); }
+long lseek(int fd, long off, int whence) { return syscall(SYS_lseek, fd, off, whence); }
 
 void flushOut() {
     if (outLen > 0) write(1, outBuf, outLen);
@@ -24,16 +36,16 @@ void flushOut() {
 
 void exit(int code) {
     flushOut();
-    syscall(60, code, 0, 0);
+    syscall(SYS_exit, code, 0, 0);
 }
 
 // bump allocator on top of brk; memory is never freed
 void *malloc(long n) {
     long p;
-    if (heapEnd == 0) heapEnd = syscall(12, 0, 0, 0);
+    if (heapEnd == 0) heapEnd = syscall(SYS_brk, 0, 0, 0);
     p = heapEnd;
     heapEnd = p + ((n + 15) & ~15);
-    syscall(12, heapEnd, 0, 0);
+    syscall(SYS_brk, heapEnd, 0, 0);
     return p;
 }
 

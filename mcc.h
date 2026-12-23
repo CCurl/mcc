@@ -7,7 +7,7 @@
 // ---- libc (declared by hand: mcc has no system headers; runtime.c provides these) ----
 int printf(char *fmt, ...);
 int dprintf(int fd, char *fmt, ...);
-int open(char *path, int flags);
+int open(char *path, int flags, int mode);
 int close(int fd);
 long read(int fd, void *buf, long n);
 long lseek(int fd, long off, int whence);
@@ -105,6 +105,7 @@ enum {
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15
 };
+enum { INT32_MAX = 2147483647 };
 int irLen, irOp[IR_MAX], irA[IR_MAX], irB[IR_MAX], irC[IR_MAX];
 char *irNames[IR_NAMES_MAX];
 char strPool[STR_POOL_MAX];   // string literals; iAddrStr refers to them

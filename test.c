@@ -664,6 +664,24 @@ void testGlobals() {
     check(getGi(), 0, "global seen from a function");
 }
 
+void testFiles() {
+    char *path = "/tmp/mcc_files_test";
+    char buf[16];
+    int fd;
+    long n;
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+    check(fd >= 0, 1, "open with O_CREAT");
+    check(write(fd, "hello", 5), 5, "write new file");
+    check(close(fd), 0, "close after write");
+    fd = open(path, O_RDONLY, 0);
+    check(fd >= 0, 1, "reopen read-only");
+    n = read(fd, buf, 15);
+    buf[n] = 0;
+    checkStr(buf, "hello", "contents read back");
+    close(fd);
+    syscall(SYS_unlink, path, 0, 0);
+}
+
 void testMain(int argc, char **argv) {
     check(argc >= 1, 1, "argc");
     check(argv[0][0] != 0, 1, "argv[0]");
@@ -686,6 +704,7 @@ int main(int argc, char **argv) {
     testScopes();
     testFunctions();
     testGlobals();
+    testFiles();
     testMain(argc, argv);
     if (failures) printf("%d of %d checks FAILED\n", failures, checks);
     else printf("all %d checks passed\n", checks);

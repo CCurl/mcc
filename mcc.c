@@ -30,15 +30,15 @@ int isAlpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || 
 int isDigit(int c) { return c >= '0' && c <= '9'; }
 
 char *readFile(char *name) {
-    int fd = open(name, 0);
+    int fd = open(name, O_RDONLY, 0);
     long n;
     char *buf;
     if (fd < 0) {
         dprintf(2, "mcc: cannot open %s\n", name);
         exit(1);
     }
-    n = lseek(fd, 0, 2);
-    lseek(fd, 0, 0);
+    n = lseek(fd, 0, SEEK_END);
+    lseek(fd, 0, SEEK_SET);
     buf = malloc(n + 1);
     n = read(fd, buf, n);
     buf[n] = 0;
@@ -408,7 +408,7 @@ long foldBin(int op, long a, long b) {
 int canBeFolded(int op, long a, long b) {
     if ((op == '/' || op == '%') && b == 0) return 0;
     if ((op == kShl || op == kShr) && !isBTWi(b, 0, 30)) return 0;
-    return isBTWi(foldBin(op, a, b), -2147483647, 2147483647);
+    return isBTWi(foldBin(op, a, b), -INT32_MAX, INT32_MAX);
 }
 
 // index of the first instruction at or after n that is not an iNoop (irLen if there is none)

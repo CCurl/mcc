@@ -201,8 +201,13 @@ mcc pgm.c > pgm.asm && fasm pgm.asm pgm && chmod +x pgm
 ```
 
 Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`, `strcmp`,
-`strncmp`, `strcpy`, `printf`, `dprintf`.
+`strncmp`, `strcpy`, `printf`, `dprintf`. Also provided, under their Linux names: the open flags
+`O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`; the modes `S_IRUSR`, `S_IWUSR`, `S_IRGRP`,
+`S_IWGRP`, `S_IROTH`, `S_IWOTH`; `SEEK_SET`, `SEEK_END`; and the syscall numbers `SYS_*`.
 
+- `open(path, flags, mode)` is the Linux `open` call. `mode` is only used when `flags` includes
+  `O_CREAT`, and is a permission set such as `S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH` (0644).
+  Combine flags with `|`, e.g. `O_WRONLY | O_CREAT | O_TRUNC` to create or overwrite a file.
 - `malloc` is a bump allocator on `brk`; nothing is ever freed.
 - `printf` takes at most 5 arguments after the format and `dprintf` at most 4 (there are no
   `va_list`s: the arguments arrive in registers). Supported formats: `%d`, `%ld`, `%s`, `%c`, `%%`.
