@@ -1,5 +1,6 @@
 // test.c - unit tests for mcc. They only use the mcc subset, so the same file is compiled by mcc
 // itself (make test) and, as a check on the expected values, by gcc: gcc -w -o t test.c
+#include "runtime.c"
 int printf(char *fmt, ...);
 int strcmp(char *a, char *b);
 

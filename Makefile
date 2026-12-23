@@ -1,7 +1,7 @@
 all: mcc
 
 # stage0: mcc built by gcc; stage1: mcc compiled by stage0 and assembled by fasm (a libc-free
-# executable); stage2: mcc compiled by stage1. mcc looks for mcc.c (its runtime) next to itself.
+# executable); stage2: mcc compiled by stage1.
 mcc0: mcc.c mcc.h
 	gcc -w -o $@ mcc.c
 
@@ -21,7 +21,7 @@ check: mcc1
 # unit tests (test.c, compiled by mcc), dead-function removal, and error reporting
 test: mcc
 	./mcc test.c > test.asm && fasm test.asm test_mcc && chmod +x test_mcc && ./test_mcc
-	@printf 'int main() { return 3; }\n' > t_small.c; ./mcc t_small.c > t_small.asm && fasm t_small.asm t_small > /dev/null; \
+	@printf '#include "runtime.c"\nint main() { return 3; }\n' > t_small.c; ./mcc t_small.c > t_small.asm && fasm t_small.asm t_small > /dev/null; \
 	if [ `wc -c < t_small` -lt 1000 ]; then echo "unused runtime functions are dropped"; else echo "FAIL: tiny program is too big"; exit 1; fi
 	@fail=0; \
 	expect() { printf '%s\n' "$$1" > t_err.c; ./mcc t_err.c > /dev/null 2> t_err.txt; \
@@ -50,6 +50,6 @@ build: ./mcc $(SRC).c
 	./mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
 
 bin:
-	cp -u -p mcc mcc.c ~/bin/
+	cp -u -p mcc ~/bin/
 
 .PHONY: all check test clean build bin

@@ -1,0 +1,113 @@
+// runtime.c - the runtime library for programs compiled by mcc (Linux x86-64, no libc).
+// A program gets it with #include "runtime.c". mcc.c includes it too, so under gcc the
+// runtime's functions are used in place of libc's.
+
+#ifdef __MCC__
+
+long syscall(long n, long a, long b, long c);
+
+enum { OUT_BUF_MAX = 65536 };
+char outBuf[OUT_BUF_MAX];
+int outLen;
+long heapEnd;
+
+long write(int fd, char *buf, long n) { return syscall(1, fd, buf, n); }
+long read(int fd, char *buf, long n) { return syscall(0, fd, buf, n); }
+int open(char *path, int flags) { return syscall(2, path, flags, 0); }
+int close(int fd) { return syscall(3, fd, 0, 0); }
+long lseek(int fd, long off, int whence) { return syscall(8, fd, off, whence); }
+
+void flushOut() {
+    if (outLen > 0) write(1, outBuf, outLen);
+    outLen = 0;
+}
+
+void exit(int code) {
+    flushOut();
+    syscall(60, code, 0, 0);
+}
+
+// bump allocator on top of brk; memory is never freed
+void *malloc(long n) {
+    long p;
+    if (heapEnd == 0) heapEnd = syscall(12, 0, 0, 0);
+    p = heapEnd;
+    heapEnd = p + ((n + 15) & ~15);
+    syscall(12, heapEnd, 0, 0);
+    return p;
+}
+
+long strlen(char *s) {
+    long n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+int strcmp(char *a, char *b) {
+    while (*a && *a == *b) { a++; b++; }
+    return *a - *b;
+}
+
+int strncmp(char *a, char *b, long n) {
+    while (n > 0 && *a && *a == *b) { a++; b++; n--; }
+    if (n == 0) return 0;
+    return *a - *b;
+}
+
+char *strcpy(char *d, char *s) {
+    char *r = d;
+    while (*s) *d++ = *s++;
+    *d = 0;
+    return r;
+}
+
+// stdout is buffered (flushed by exit); other fds are written byte by byte
+void putCh(int fd, int c) {
+    char ch = c;
+    if (fd != 1) { write(fd, &ch, 1); return; }
+    if (outLen >= OUT_BUF_MAX) flushOut();
+    outBuf[outLen++] = c;
+}
+
+void putNum(int fd, long v) {
+    char tmp[24];
+    int n = 0;
+    if (v < 0) { putCh(fd, '-'); v = -v; }
+    if (v == 0) putCh(fd, '0');
+    while (v > 0) { tmp[n++] = '0' + v % 10; v = v / 10; }
+    while (n > 0) putCh(fd, tmp[--n]);
+}
+
+// supports %d (also %ld), %s, %c and %%
+void vfmt(int fd, char *f, long *args) {
+    int n = 0;
+    char *s;
+    while (*f) {
+        if (*f != '%') { putCh(fd, *f++); continue; }
+        f++;
+        if (*f == 'l') f++;
+        if (*f == 'd') putNum(fd, args[n++]);
+        else if (*f == 's') {
+            s = (char *)args[n++];
+            while (*s) putCh(fd, *s++);
+        }
+        else if (*f == 'c') putCh(fd, args[n++]);
+        else putCh(fd, *f);
+        f++;
+    }
+}
+
+int printf(char *fmt, long a, long b, long c, long d, long e) {
+    long args[5];
+    args[0] = a; args[1] = b; args[2] = c; args[3] = d; args[4] = e;
+    vfmt(1, fmt, args);
+    return 0;
+}
+
+int dprintf(int fd, char *fmt, long a, long b, long c, long d) {
+    long args[4];
+    args[0] = a; args[1] = b; args[2] = c; args[3] = d;
+    vfmt(fd, fmt, args);
+    return 0;
+}
+#endif // __MCC__

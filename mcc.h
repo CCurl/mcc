@@ -1,11 +1,10 @@
 // mcc.h - declarations for mcc, a tiny self-hosting C-subset compiler.
 // mcc reads one C file (following #include "file") and writes FASM (flat assembler) source for a
-// standalone x86-64 Linux executable. The runtime at the top of mcc.c is compiled in first, so no
-// libc is needed.
+// standalone x86-64 Linux executable. The program includes runtime.c, so no libc is needed.
 //
 // The supported C subset is documented in README.md.
 
-// ---- libc (declared by hand: mcc has no system headers; the runtime in mcc.c provides these under mcc) ----
+// ---- libc (declared by hand: mcc has no system headers; runtime.c provides these) ----
 int printf(char *fmt, ...);
 int dprintf(int fd, char *fmt, ...);
 int open(char *path, int flags);
@@ -46,7 +45,6 @@ int incDepth, tok, tokVal, tokLen;
 char tokName[TOK_NAME_MAX];
 char strBuf[STR_BUF_MAX];
 int line;
-int rtOnly;    // 1 while compiling just the runtime region of mcc.c
 
 // ---- symbol table (keywords, enum constants, globals, functions, then locals) ----
 char pool[POOL_MAX];
@@ -80,12 +78,11 @@ enum {
     iAddrGlobal,  // push the address of the global with symbol number a
     iAddrStr,     // push the address of string label a; its bytes are strPool[b .. b+c-1] (a 0 byte follows them)
     iPushLocal,   // push the value of type b stored in the local at rbp+a
-    iPushGlobal,  // push the value of type b stored in the global with symbol number a
     iMovALit,     // move literal value b to register a
     iMovAB,       // move value from register B to register A
     iLoad,        // pop an address, push the value of type a stored there
     iStore,       // pop a value, pop an address, store the value as type a, push the value
-    iDup,         // [x] -> [x x]
+    iPushTop,     // [x] -> [x x]; copies the qword at [rsp] without touching rax
     iSwap,        // [x y] -> [y x]
     iDrop,        // [x] -> []
     iBin,         // pop right and left, push left <a> right; a is an operator token
@@ -104,7 +101,6 @@ enum {
                   // 1 pushes the new value, 2 pushes the old value
     iNoop,        // no operation
     iSubRsp,      // subtract a from rsp (frame setup, lowered IR only)
-    iPushTop,     // push the qword at [rsp] (lowered IR only; a copy of the top of stack)
 };
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15

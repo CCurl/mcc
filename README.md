@@ -1,14 +1,12 @@
-# mcc
+# mcc - a minimalistic C compiler
 
 A small, self-hosting compiler for a subset of C. It reads one C file and writes
-[flat assembler](https://flatassembler.net/) (FASM) source for a standalone Linux x86-64
-executable. There is no libc and no linker: the runtime is written in the same C subset and
-compiled in front of every program. (This is the `fasm-backend` branch; the `main` branch writes
-the executable directly instead.)
+[flat assembler](https://flatassembler.net/) (FASM) source for a standalone Linux x86-64 executable. There is no libc and no linker: the runtime is written in the same C subset and included by every program.
 
 | File | Purpose |
 |------|---------|
-| `mcc.c` | the runtime (`printf`, `malloc`, syscalls, ...) followed by the compiler |
+| `mcc.c` | the compiler |
+| `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
 | `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes for gcc |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
@@ -55,6 +53,7 @@ When adding a test, run it under gcc first so the expected value is confirmed in
 ## Usage
 
 ```
+# prog.c starts with #include "runtime.c" (see Runtime below)
 # NOTE: fasm does not set the executable bit
 ./mcc prog.c > prog.asm && fasm prog.asm prog
 chmod +x prog
@@ -79,7 +78,8 @@ Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Cal
 - **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
   `!`, unary `-`, `?:`, `=`, `+=`, `-=`, prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
   `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
-- **Preprocessor:** `#include "file"` is followed; every other `#` line is ignored.
+- **Preprocessor:** `#include "file"` is followed; the name is relative to the current folder (there
+  is no include path). Every other `#` line is ignored.
 
 Not supported: `struct`, `union`, `switch`, `do`, `goto`, `typedef`, `unsigned`, `float`/`double`,
 function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
@@ -188,17 +188,16 @@ declared function and at most 6 arguments; functions have at most 6 parameters; 
 
 ## Runtime
 
-The runtime "library" is the region at the top of `mcc.c` between `#ifdef __MCC__` and `#endrt`. gcc skips it; `mcc` compiles it in front of every program (and skips it when the program is `mcc.c` itself).
-
-NOTE: since the runtime code from `mcc.c` is compiled into every program, the `mcc.c` file needs to be accessible. `mcc` expects to find it in the current folder, or, when the path to mcc is used, the same folder as the `mcc` executable.
+The runtime is in `runtime.c`. A program gets it with `#include "runtime.c"` at the top. The name is
+relative to the current folder (where you run `mcc`), and there is no include path, so `runtime.c`
+must be there. A program without the include fails in fasm with `undefined symbol '_exit'`.
 
 For example:
 ```shell
-cp -u -p mcc mcc.c ~/bin    # Assume ~/bin is on the PATH
+cp -u -p mcc ~/bin     # Assume ~/bin is on the PATH
 
-~/bin/mcc pgm.c > pgm.asm   # looks for mcc.c in ~/bin
-
-mcc pgm.c > pgm.asm         # looks for mcc.c in the current folder
+cd myprog              # runtime.c must be relative to the folder you compile from
+mcc pgm.c > pgm.asm && fasm pgm.asm pgm && chmod +x pgm
 ```
 
 Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`, `strcmp`,
@@ -218,16 +217,15 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
   the parser.
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
-  are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iDup`,
+  are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iPushTop`,
   `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
   `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
-  pops, as one `inc`/`dec`/`add` on memory. The enum in [mcc.h](mcc.h) also defines `iPushGlobal`,
-  which the parser does not produce yet. Operators follow
+  pops, as one `inc`/`dec`/`add` on memory. Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
   `rv()` emits `iLoad` to turn an address into a value. Assignment and compound assignment use
-  `iDup` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
+  `iPushTop` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
 - **Optimiser.** `optimizeFunction` runs over one function's IR before it is emitted. It makes
   these peephole rewrites on adjacent instructions:
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
