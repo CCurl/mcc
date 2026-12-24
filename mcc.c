@@ -261,34 +261,28 @@ void emitCall(int id, int rt) {
 // prints one IR op; the pushes and pops are already explicit iPushReg/iPopReg ops
 void emitOp(int op, long a, long b, long c) {
     int s = sizeOf(a);
-    if (op == iPushLit) {printf("\tpush %ld\n", a); }
-    else if (op == iMovALit) {printf("\tmov %s,%ld\n", rn(a), b); }
-    else if (op == iMovAB) {printf("\tmov %s,%s\n", rn(a), rn(b)); }
-    else if (op == iSubRsp) {printf("\tsub rsp,%ld\n", a); }
-    else if (op == iPushTop) {printf("\tpush qword [rsp]\n"); }
-    else if (op == iPushReg) {printf("\tpush %s\n", rn(a)); }
-    else if (op == iPopReg) {printf("\tpop %s\n", rn(a)); }
-    else if (op == iAddrLocal) {printf("\tlea rax,[rbp%ld]\n", a); }
-    else if (op == iAddrGlobal) {printf("\tlea rax,[_%s]\n", symName[a]); }
-    else if (op == iAddrStr) {printf("\tlea rax,[L%ld]\n", a); }
-    else if (op == iPushLocal) {printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a); }
+    if (op == iPushLit) { printf("\tpush %ld\n", a); }
+    else if (op == iMovALit) { printf("\tmov %s,%ld\n", rn(a), b); }
+    else if (op == iMovAB) { printf("\tmov %s,%s\n", rn(a), rn(b)); }
+    else if (op == iSubRsp) { printf("\tsub rsp,%ld\n", a); }
+    else if (op == iPushTop) { printf("\tpush qword [rsp]\n"); }
+    else if (op == iPushReg) { printf("\tpush %s\n", rn(a)); }
+    else if (op == iPopReg) { printf("\tpop %s\n", rn(a)); }
+    else if (op == iAddrLocal) { printf("\tlea rax,[rbp%ld]\n", a); }
+    else if (op == iAddrGlobal) { printf("\tlea rax,[_%s]\n", symName[a]); }
+    else if (op == iAddrStr) { printf("\tlea rax,[L%ld]\n", a); }
+    else if (op == iPushLocal) { printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a); }
     else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
-    else if (op == iStore) {
-        printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax");
-    } else if (op == iDrop) { ins("add rsp,8"); }
+    else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
     else if (op == iBin) { emitBin(a); }
     else if (op == iNeg) { ins("neg rax"); }
     else if (op == iNot) { ins("not rax"); }
     else if (op == iSext) { signExt(a); }
     else if (op == iLabel) { printf("L%ld:\n", a); }
     else if (op == iJump) { printf("\tjmp L%ld\n", a); }
-    else if (op == iJz) {
-        ins("test rax,rax");
-        printf("\tje L%ld\n", a);
-    } else if (op == iJnz) {
-        ins("test rax,rax");
-        printf("\tjne L%ld\n", a);
-    } else if (op == iCall) { emitCall(a, c); }
+    else if (op == iJz) { ins("test rax,rax"); printf("\tje L%ld\n", a); }
+    else if (op == iJnz) { ins("test rax,rax"); printf("\tjne L%ld\n", a); }
+    else if (op == iCall) { emitCall(a, c); }
     else if (op == iRet) { ins("ret"); }
     else if (op == iParam) { printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b])); }
     else if (op == iIncMem) {
