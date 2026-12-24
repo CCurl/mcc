@@ -38,7 +38,7 @@ Bootstrap stages:
 
 `make test` runs:
 
-1. the unit tests in `test.c` (about 340 checks: literals, operators, constant expressions,
+1. the unit tests in `test.c` (about 350 checks: literals, operators, constant expressions,
    comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
    and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
    (`gcc -w -o t test.c`), which is how the expected values were validated;
@@ -55,14 +55,18 @@ When adding a test, run it under gcc first so the expected value is confirmed in
 ```
 # prog.c starts with #include "runtime.c" (see Runtime below)
 # NOTE: fasm does not set the executable bit
-./mcc prog.c > prog.asm && fasm prog.asm prog
-chmod +x prog
+mcc prog.c > prog.asm && fasm prog.asm prog && chmod +x prog
+
+or
+
+make build SRC=prog
+
 ./prog
 ```
 
 The output is ordinary FASM source and worth reading. Locals are numeric offsets from `rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out functions that nothing calls, including most of the runtime.
 
-`mcc` supports the standard `argc` and `argv` parameters for main, but they are optional.
+`mcc` supports the standard optional `argc` and `argv` parameters for main.
 
 Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions that are declared but never defined are reported by fasm (`undefined symbol`).
 
@@ -217,8 +221,9 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
 
 ## How it works
 
-- **Two stages, no AST.** The parser turns each function into a list of IR instructions
-  (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass walks that list and prints FASM.
+- **Three stages, no AST.** The parser turns each function into a list of IR instructions
+  (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass performs some simple
+  optimizations on the IR. The third pass walks that list and prints FASM.
   The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
   the parser.
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
@@ -245,7 +250,7 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
     mode 0, so a `++`/`--` statement pushes nothing. The push and the drop are both `iNoop`ed.
 
   Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
-  giving the rule and the IR index (for example `; push/pop ->noop at 12`). These comments are
+  giving the rule and the IR index (for example `; push/pop -> noop at 12`). These comments are
   temporary and will be removed later.
 - **Constant folding.** `binary` in the parser folds `a <op> b` when both operands are a single
   `iPushLit` and the result fits in an int and the operation cannot trap (no division by zero, shift
