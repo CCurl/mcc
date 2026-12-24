@@ -1,1 +1,0 @@
-byte main() { return 'a'; }

@@ -1,113 +1,279 @@
-# mc - a minimalistic compiler
-```
-/* Based on code from Marc Feeley's tinyc.c, with permission. */
-/* http://www.iro.umontreal.ca/~felipe/IFT2030-Automne2002/Complements/tinyc.c */
-/* Heavily modified by Chris Curl, MIT license (2026) */
+# mcc - a minimalistic C compiler
 
-/*
- * This is a compiler for min-c, a stripped down version of C.
- * The compiler reads the program from the file named on the command line,
- * then runs it in the built-in VM. Output comes only from emit().
- * The grammar of min-c in EBNF is:
- *
- *  <program> ::= { <def> }   (must define main)
- *  <include> ::= "#include" '"' <file_name> '"'  (splices the file in place; each file is read once)
- *  main is a <func_def> with no parameters and return type "int" or "void"; it must be defined exactly once.
- *  <defs> ::= { <def> }
- *  <def> ::= <func_def> | <func_proto> | <var_def>
- *  <func_def> ::= ("void" | "int" | "byte") <id> "(" [ <parameter> { "," <parameter> } ] ")" "{" { <statement> } "}"
- *  <func_proto> ::= ("void" | "int" | "byte") <id> "(" [ <parameter> { "," <parameter> } ] ")" ";"
- *  <parameter> ::= ("int" | "byte") <id> [ "[" "]" ]
- *  <local_decl> ::= ("int" | "byte") <id> [ "=" <expr> ] { "," <id> [ "=" <expr> ] } ";"
- *  <var_def> ::= ("int" | "byte") <var_decl> { "," <var_decl> } ";"
- *  <var_decl> ::= <id> [ "[" <int> "]" ] | <id> "=" <constant_expr> | <id> "[" [ <int> ] "]" "=" <string>
- *  <statement> ::= <local_decl> |
- *                  <void_func_call> ";" |
- *                  "return" [ <expr> ] ";" |
- *                  "if" <paren_expr> <statement> |
- *                  "if" <paren_expr> <statement> "else" <statement> |
- *                  "while" <paren_expr> <statement> |
- *                  "do" <statement> "while" <paren_expr> ";" |
- *                  "{" { <statement> } "}" |
- *                  <assignment> ";" |
- *                  <expr> ";" |
- *                  ";"
- *  <paren_expr> ::= "(" <expr> ")"
- *  <assignment> ::= <lvalue> "=" <expr>   (assignment is a statement only, not an expression)
- *  <lvalue> ::= <id> | <id> "[" <expr> "]"
- *  <expr> ::= <test>
- *  <incdec> ::= ("++" | "--") <scalar_id> | <scalar_id> ("++" | "--")   (scalar locals, parameters, and globals only; postfix yields the old value, prefix the new)
- *  <test> ::= <math> | <math> "<" <math> | <math> ">" <math> | <math> "<=" <math> | <math> ">=" <math> | <math> "==" <math> | <math> "!=" <math>
- *  <math> ::= <term> | <math> <math_op> <term>   (no precedence: applied left to right)
- *  <math_op> ::= "+" | "-" | "*" | "/" | "%"
- *  <term> ::= <id> | <func_call> | <id> "[" <expr> "]" | <array_ref> | <incdec> | <int> | <char> | <string> | <paren_expr> | "-" <term>
- *  <func_call> ::= (<int_func_id> | <byte_func_id>) "(" [ <expr> { "," <expr> } ] ")"
- *  <void_func_call> ::= <void_func_id> "(" [ <expr> { "," <expr> } ] ")"
- *  <array_ref> ::= <global_array_id> | <array_parameter_id>
- *  <array_arg> ::= <array_ref> | <string>   (a string literal is valid only as an array argument or a global array initializer)
- *  <int_func_id> and <byte_func_id> are IDs of functions returning a value;
- *  <id> ::= [A-Z|a-z|_][A-Z|a-z|0-9|_]*  (at most 63 characters)
- *
- * Reserved words: do, else, if, while, void, int, byte, emit, return.
- * * "emit" is a built-in function, so it cannot name a variable, parameter, local, or function.
- * * emit(int value) is a built-in VM service that writes the low byte to stdout.
- * void calls are statements, not terms.
- * A function that reaches its end without a return returns 0.
- * A local or parameter may shadow a global or function name.
- * Comments start with "//" and run to the end of the line; /* */ comments are not supported.
- * <int> ::= <a_decimal_integer> (Overflow is not detected)
- * <string> ::= '"' { <string_character_or_escape> } '"'
- * <char> ::= "'" <single_character_or_escape> "'"
- * Character literals are int-valued and represent the numeric value of one byte.
- * Supported escapes are: '\n', '\r', '\t', '\0', '\e', '\\', '\'', and '\"'.
- *
- * The compiler does a minimal amount of error checking to help
- * highlight the structure of the compiler.
- */
-```
+A small, self-hosting compiler for a subset of C. It reads one C file and writes
+[flat assembler](https://flatassembler.net/) (FASM) source for a standalone Linux x86-64 executable. There is no libc and no linker: the runtime is written in the same C subset and included by every program.
 
-## Building and Testing
+| File | Purpose |
+|------|---------|
+| `mcc.c` | the compiler |
+| `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
+| `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes for gcc |
+| `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
+| `Makefile` | bootstrap, self-hosting check and tests |
+| `LICENSE` | MIT license |
 
-- `make` builds `mc` with clang and `-m64`.
-- `make bin` copies `mc` to `~/bin/`.
-- `make test` runs `unit-tests.mc`, which holds the program-level checks, and prints `passed: N, failed: M`.
-- `make invalid-tests` compiles each file in `invalid-tests/` and fails if any of them is accepted. These programs must be rejected.
-- `make test-listing` writes a listing of `listing-expected.mc` to `listing.txt` and diffs it against `listing-expected.txt`.
+## Requirements
 
-## Command line
+Linux x86-64, `gcc`, `fasm` and `make` (gcc is only needed for the first bootstrap build).
 
-    mc [-l] [-o] [-r] [-?] <source>
+## Build
 
 ```
-usage: mc [-l] [-o] [-r] [-?] <source>
-  compiles the specified source file
-  -l: create 'listing.txt' file
-  -o: output compiled image to 'a.img'
-  -r: run after compile (default on)
-  -?: show this help message
-  defaults: -l: off, -o: off, -r: on
+make          # builds ./mcc
+make check    # mcc compiles itself again; the two assembly files must be identical
+make test     # unit tests, dead-code removal and error-message tests
+make clean
+make build SRC=prog   # compiles prog.c to ./prog (SRC must be set; it is the file name without .c)
 ```
-A source file is required. Without one, `mc` prints the usage message and exits.
 
+Bootstrap stages:
 
-## Notes
+1. `mcc0`: `mcc.c` built by gcc (uses libc).
+2. `mcc1`: `mcc0 mcc.c > mcc1.asm`, assembled by fasm. This is a libc-free executable.
+3. `mcc2.asm`: `mcc1 mcc.c > mcc2.asm`. `make check` compares it with `mcc1.asm`.
 
-There is no operator precedence - strictly left-to-right.<br/>
-Use parentheses to control order. EG:
-- 2 + 3 * 4  = 20 (not 14)
-- 2 +(3 * 4) = 14
-- 3 * 4 + 2  = 14
+`mcc` is a copy of `mcc1`.
 
-Byte objects use unsigned 8-bit values (0 to 255) stored as bytes for globals and arrays, and in the<br/>
-VM's int slots for locals and parameters.  Assignments, byte parameters, returns, and byte array stores<br/>
-narrow to this range; byte values promote to int in expressions.  Conversions are implicit; casts are<br/>
-not supported. Scalar initializers are supported. Global initializers must be constant expressions and<br/>
-are folded at parse time; local initializers are assignments run at the declaration. String initializers<br/>
-are global byte arrays laid out as [length low byte, length high byte, ASCII values..., 0]. The length excludes <br/>
-the final zero; an omitted array size is inferred, and an explicit size must fit the length and terminator<br/>
-Non-ASCII characters are rejected outside comments and character literals.<br/>
-String escapes are '\n', '\r', '\t', '\0', '\e', '\\', '\'', and '\"'. String literals used as array arguments<br/>
-get anonymous global storage. They must be passed to byte[] parameters; other array arguments must match their<br/>
-element type. String literals are valid only as array arguments or global array initializers. Array parameters<br/>
-pass global-array base addresses by reference. Array indexes are unchecked at runtime. The VM service instruction<br/>
-is encoded as `SYS` followed by a one-byte service ID.
+## Testing
+
+`make test` runs:
+
+1. the unit tests in `test.c` (about 350 checks: literals, operators, constant expressions,
+   comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
+   and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
+   (`gcc -w -o t test.c`), which is how the expected values were validated;
+2. a check that a trivial program assembles to under 1000 bytes, i.e. that unused runtime
+   functions are dropped;
+3. error reporting: bad programs must fail with exit status 1 and the right message.
+
+The self-hosting check is separate: `make check` (`mcc1.asm` and `mcc2.asm` must be identical).
+
+When adding a test, run it under gcc first so the expected value is confirmed independently.
+
+## Usage
+
+```
+# prog.c starts with #include "runtime.c" (see Runtime below)
+# NOTE: fasm does not set the executable bit
+mcc prog.c > prog.asm && fasm prog.asm prog && chmod +x prog
+
+or
+
+make build SRC=prog
+
+./prog
+```
+
+The output is ordinary FASM source and worth reading. Locals are numeric offsets from `rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out functions that nothing calls, including most of the runtime.
+
+`mcc` supports the standard optional `argc` and `argv` parameters for main.
+
+Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions that are declared but never defined are reported by fasm (`undefined symbol`).
+
+## The C subset
+
+- **Types:** `int` (4 bytes), `char` (1, signed), `long` (8), `void`, pointers of any depth,
+  one-dimensional arrays (globals and locals).
+- **Declarations:** global and local variables (locals may have initialisers, and several
+  declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
+  prototypes, `...` in prototypes.
+- **Statements:** `if`/`else`, `while`, `for` (including `for (int i = 0; ...)`), `break`,
+  `continue`, `return`, blocks.
+- **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
+  `!`, unary `-`, `?:`, `=`, `+=`, `-=`, prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
+  `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
+- **Preprocessor:** `#include "file"` is followed; the name is relative to the current folder (there
+  is no include path). Every other `#` line is ignored.
+
+Not supported: `struct`, `union`, `switch`, `do`, `goto`, `typedef`, `unsigned`, `float`/`double`,
+function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
+compound assignment other than `+=` and `-=`, string concatenation, `#define`, `/* */` comments
+(use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
+(write `()`).
+
+Other behaviours to know about:
+
+- Single pass over the source, no type checking. Pointer arithmetic is scaled; everything else is
+  64-bit, so `int` arithmetic does not wrap at 32 bits.
+- Functions must be declared (a prototype or a definition) before they are called; calling an
+  undeclared function is an error. Declaring a function and never defining it is only reported by
+  fasm when something calls it.
+- Limits: 2000 symbols and 131072 bytes of symbol names, 4095 characters per string literal.
+  There is no limit on code size or globals beyond what fasm itself accepts.
+- Locals are never reused between scopes, and the frame is sized for all of them.
+
+## Grammar
+
+The syntax `mcc` accepts, in EBNF, written from the parser. Notation: `"x"` is a literal token,
+`{ x }` means zero or more, `[ x ]` means optional, `( a | b )` groups, and `|` separates
+alternatives. `ID`, `NUM`, `CHAR` and `STRING` are tokens described below the grammar.
+
+```
+program      ::= { top-decl }
+
+top-decl     ::= enum-decl
+               | type ID "(" [ params ] ")" ( ";" | block )          function or prototype
+               | base-type var-decl { "," var-decl } ";"             global variables
+
+enum-decl    ::= "enum" "{" [ enumerator { "," enumerator } [ "," ] ] "}" ";"
+enumerator   ::= ID [ "=" NUM ]
+
+params       ::= param { "," param } [ "," "..." ]  |  "..."
+param        ::= base-type { "*" } [ ID ] [ "[" "]" ]
+
+type         ::= base-type { "*" }
+base-type    ::= "char" | "int" | "long" | "void"
+var-decl     ::= { "*" } ID [ "[" NUM "]" ]
+
+block        ::= "{" { stmt } "}"
+
+stmt         ::= block
+               | local-decl
+               | ";"
+               | "if" "(" expr ")" stmt [ "else" stmt ]
+               | "while" "(" expr ")" stmt
+               | "for" "(" ( local-decl | expr ";" ) expr ";" expr ")" stmt
+               | "return" [ expr ] ";"
+               | "break" ";"
+               | "continue" ";"
+               | expr ";"
+
+local-decl   ::= base-type local-var { "," local-var } ";"
+local-var    ::= { "*" } ID [ "[" NUM "]" ] [ "=" assign ]            no initializer for arrays
+
+expr         ::= assign
+assign       ::= binary [ "?" assign ":" assign
+                        | ( "=" | "+=" | "-=" ) assign ]
+
+binary       ::= or
+or           ::= and   { "||" and }
+and          ::= bitor { "&&" bitor }
+bitor        ::= bitxor { "|" bitxor }
+bitxor       ::= bitand { "^" bitand }
+bitand       ::= equality { "&" equality }
+equality     ::= relation { ( "==" | "!=" ) relation }
+relation     ::= shift { ( "<" | ">" | "<=" | ">=" ) shift }
+shift        ::= additive { ( "<<" | ">>" ) additive }
+additive     ::= term { ( "+" | "-" ) term }
+term         ::= unary { ( "*" | "/" | "%" ) unary }
+
+unary        ::= ( "-" | "!" | "~" | "*" | "&" | "++" | "--" ) unary
+               | "(" type ")" unary                                   cast
+               | "(" expr ")" postfix
+               | primary postfix
+postfix      ::= { "[" expr "]" | "++" | "--" }
+
+primary      ::= NUM | CHAR | STRING
+               | "sizeof" "(" type ")"
+               | ID                                                   variable or enum constant
+               | ID "(" [ assign { "," assign } ] ")"                 call
+```
+
+Tokens:
+
+```
+ID       ::= ( letter | "_" ) { letter | digit | "_" }                at most 63 characters
+NUM      ::= digit { digit }  |  "0x" hex-digit { hex-digit }
+CHAR     ::= "'" ( any character | "\" any character ) "'"           \n \t \r \0 have their usual
+                                                                      meaning, "\c" is c otherwise
+STRING   ::= '"' { any character | "\" any character } '"'            at most 4095 characters
+comment  ::= "//" up to the end of the line
+directive::= "#include" '"' file '"'  |  "#" anything else, which is ignored
+```
+
+The keywords are `if else while for return break continue int char long void enum sizeof`.
+Operators and punctuation: `+ - * / % & | ^ ~ ! < > = ? : , ; ( ) [ ] { }`, `== != <= >= && ||`,
+`<< >> ++ -- += -=` and `...`.
+
+What the grammar does not say (these are checked later and reported as errors): the left side of an
+assignment, `++`, `--` and `&` must be an lvalue; `*` and `[]` need a pointer; calls need a
+declared function and at most 6 arguments; functions have at most 6 parameters; `break` and
+`continue` need an enclosing loop.
+
+## Runtime
+
+The runtime is in `runtime.c`. A program gets it with `#include "runtime.c"` at the top. The name is
+relative to the current folder (where you run `mcc`), and there is no include path, so `runtime.c`
+must be there. A program without the include fails in fasm with `undefined symbol '_exit'`.
+
+For example:
+```shell
+cp -u -p mcc ~/bin     # Assume ~/bin is on the PATH
+
+cd myprog              # runtime.c must be relative to the folder you compile from
+mcc pgm.c > pgm.asm && fasm pgm.asm pgm && chmod +x pgm
+```
+
+Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`, `strcmp`,
+`strncmp`, `strcpy`, `printf`, `dprintf`. Also provided, under their Linux names: the open flags
+`O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`; the modes `S_IRUSR`, `S_IWUSR`, `S_IRGRP`,
+`S_IWGRP`, `S_IROTH`, `S_IWOTH`; `SEEK_SET`, `SEEK_END`; and the syscall numbers `SYS_*`.
+
+- `open(path, flags, mode)` is the Linux `open` call. `mode` is only used when `flags` includes
+  `O_CREAT`, and is a permission set such as `S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH` (0644).
+  Combine flags with `|`, e.g. `O_WRONLY | O_CREAT | O_TRUNC` to create or overwrite a file.
+- `malloc` is a bump allocator on `brk`; nothing is ever freed.
+- `printf` takes at most 5 arguments after the format and `dprintf` at most 4 (there are no
+  `va_list`s: the arguments arrive in registers). Supported formats: `%d`, `%ld`, `%s`, `%c`, `%%`.
+- Output to fd 1 is buffered and flushed by `exit` (and when `main` returns). A crashing program
+  loses its buffered output.
+- Runtime names (`putCh`, `outBuf`, ...) are visible to your program, so don't reuse them.
+
+## How it works
+
+- **Three stages, no AST.** The parser turns each function into a list of IR instructions
+  (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass performs some simple
+  optimizations on the IR. The third pass walks that list and prints FASM.
+  The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
+  the parser.
+- **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
+  are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iPushTop`,
+  `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
+  `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
+  pops, as one `inc`/`dec`/`add` on memory. Operators follow
+  C precedence (the parser's precedence climbing), and operands are pushed in source order, so
+  `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
+- **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
+  `rv()` emits `iLoad` to turn an address into a value. Assignment and compound assignment use
+  `iPushTop` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
+- **Optimiser.** `optimizeFunction` runs over one function's IR before it is emitted. It makes
+  these peephole rewrites on adjacent instructions:
+  - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
+  - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
+  - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
+  - `iAddrLocal` followed by `iLoad` and the `iPushReg RAX` that `iLoad` pushes become `iPushLocal`
+    and that push, so the value is loaded straight from the local (no `lea`).
+  - `iPushReg R`, then `iMovALit R2,v` (a different register), then `iPopReg R` cancel the push and pop,
+    since the `iMovALit` does not touch `R` or the stack.
+  - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
+  - `iIncMem` whose pushed value (the `iPushReg` after it) is dropped by `iDrop` becomes `iIncMem` with
+    mode 0, so a `++`/`--` statement pushes nothing. The push and the drop are both `iNoop`ed.
+
+  Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
+  giving the rule and the IR index (for example `; push/pop -> noop at 12`). These comments are
+  temporary and will be removed later.
+- **Constant folding.** `binary` in the parser folds `a <op> b` when both operands are a single
+  `iPushLit` and the result fits in an int and the operation cannot trap (no division by zero, shift
+  counts 0..30). It emits one `iPushLit` in place of the operands and the `iBin`.
+- **Register-level IR.** The parser calls `emit`, which expands each op into register-level entries
+  (`iPushReg`, `iPopReg`, `iMovALit`, `iMovAB`, `iSubRsp`, `iPushTop` and the other ops that work on
+  `rax`, `rcx` and `rdx`). Every push and pop is therefore its own IR entry. The prologue
+  (`push rbp; mov rbp,rsp; sub rsp,N`) and the return (`mov rsp,rbp; pop rbp; ret`) are explicit too.
+- **Backend.** Scratch registers are `rax`, `rcx` and `rdx`, so the generated code pushes and pops
+  intermediate values on the machine stack. There is no register allocation.
+- **Types** are small integers: base type 1..4 (`char`, `int`, `long`, `void`) plus 8 per level of
+  pointer.
+- **Calls** follow the System V convention (up to 6 register arguments). Arguments are pushed in
+  order, then popped into registers by `emit` before `iCall`. `rsp` is aligned to 16 around each call by saving
+  it on the re-aligned stack (`emit` pushes `rsp` and then a copy of it, `iPushTop`).
+- **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
+  popped back at the end of each scope.
+- **Strings.** Each function has its own string pool. The bytes are emitted with `postpone` inside
+  the function's `if used` block.
+- **Output.** A function is wrapped in `if used _name`, which makes FASM drop it when nothing refers
+  to it (this is resolved over several assembler passes, so a chain of unused functions disappears
+  entirely). Frame sizes are forward-referenced equates, and globals are placed at the end with
+  `postpone`. Jumps use FASM's automatic short/near selection.
+- **Executable layout.** One ELF segment is produced by FASM (`format ELF64 executable`); globals
+  go in a separate zero-filled writable segment that takes no file space. The entry point is a
+  small stub that calls `main(argc, argv)` and passes the result to `exit`.
