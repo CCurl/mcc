@@ -1100,11 +1100,8 @@ int main(int argc, char **argv) {
     printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
     createSyscall();
     compileFile(argv[1]);
-    printf("segment readable writeable\nalign 8\n");
+    printf("postpone { segment readable writeable }\n");
     for (int i = 0; i < nsym; i++)
-        if (symKind[i] == sGlobal) {
-            printf("_%s rb %d\n", symName[i], symVal[i]);
-            if (symVal[i]%8 != 0) { printf("align 8\n"); }
-        }
+        if (symKind[i] == sGlobal) { printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]); }
     return 0;
 }
