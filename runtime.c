@@ -62,7 +62,7 @@ int strcmp(char *a, char *b) {
 
 int strncmp(char *a, char *b, long n) {
     while (n > 0 && *a && *a == *b) { a++; b++; n--; }
-    if (n == 0) return 0;
+    if (n == 0) { return 0; }
     return *a - *b;
 }
 
@@ -85,9 +85,9 @@ void putNum(int fd, long v) {
     char tmp[24];
     int n = 0;
     if (v < 0) { putCh(fd, '-'); v = -v; }
-    if (v == 0) putCh(fd, '0');
+    if (v == 0) { putCh(fd, '0'); }
     while (v > 0) { tmp[n++] = '0' + v % 10; v = v / 10; }
-    while (n > 0) putCh(fd, tmp[--n]);
+    while (n > 0) { putCh(fd, tmp[--n]); }
 }
 
 // supports %d (also %ld), %s, %c and %%
@@ -97,14 +97,14 @@ void vfmt(int fd, char *f, long *args) {
     while (*f) {
         if (*f != '%') { putCh(fd, *f++); continue; }
         f++;
-        if (*f == 'l') f++;
-        if (*f == 'd') putNum(fd, args[n++]);
+        if (*f == 'l') { f++; }
+        if (*f == 'd') { putNum(fd, args[n++]); }
         else if (*f == 's') {
             s = (char *)args[n++];
-            while (*s) putCh(fd, *s++);
+            while (*s) { putCh(fd, *s++); }
         }
-        else if (*f == 'c') putCh(fd, args[n++]);
-        else putCh(fd, *f);
+        else if (*f == 'c') { putCh(fd, args[n++]); }
+        else { putCh(fd, *f); }
         f++;
     }
 }

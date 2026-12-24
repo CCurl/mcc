@@ -40,7 +40,7 @@ int counter;
 int add(int a, int b) { return a + b; }
 int inc() { counter++; return 1; }
 int noArgs() { return 42; }
-int len(char *s) { int n = 0; while (s[n]) n++; return n; }
+int len(char *s) { int n = 0; while (s[n]) { n++; } return n; }
 int getGi() { return gi; }
 void setGi(int v) { gi = v; }
 void swap(int *a, int *b) { int t = *a; *a = *b; *b = t; }
@@ -50,23 +50,23 @@ char nextChar(char c) { return c + 1; }
 char *pick(char *a, char *b, int first) { return first ? a : b; }
 int sum6(int a, int b, int c, int d, int e, int f) { return a + 10 * b + 100 * c + 1000 * d + 10000 * e + 100000 * f; }
 int mix(char c, long l, int *p, char *s, int i, long m) { return c + l + *p + s[0] + i + m; }
-int fact(int n) { if (n <= 1) return 1; return n * fact(n - 1); }
-int fib(int n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }
-int depth(int n) { if (n == 0) return 0; return 1 + depth(n - 1); }
+int fact(int n) { if (n <= 1) { return 1; } return n * fact(n - 1); }
+int fib(int n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+int depth(int n) { if (n == 0) { return 0; } return 1 + depth(n - 1); }
 int isEven(int n);
-int isOdd(int n) { if (n == 0) return 0; return isEven(n - 1); }
-int isEven(int n) { if (n == 0) return 1; return isOdd(n - 1); }
+int isOdd(int n) { if (n == 0) { return 0; } return isEven(n - 1); }
+int isEven(int n) { if (n == 0) { return 1; } return isOdd(n - 1); }
 
 // the six relations, once as values and once as conditions; both must give the same mask
 int relValue(int a, int b) { return (a < b) + 2 * (a > b) + 4 * (a <= b) + 8 * (a >= b) + 16 * (a == b) + 32 * (a != b); }
 int relIf(int a, int b) {
     int r = 0;
-    if (a < b) r += 1;
-    if (a > b) r += 2;
-    if (a <= b) r += 4;
-    if (a >= b) r += 8;
-    if (a == b) r += 16;
-    if (a != b) r += 32;
+    if (a < b) { r += 1; }
+    if (a > b) { r += 2; }
+    if (a <= b) { r += 4; }
+    if (a >= b) { r += 8; }
+    if (a == b) { r += 16; }
+    if (a != b) { r += 32; }
     return r;
 }
 
@@ -116,7 +116,7 @@ void testStrings() {
     checkStr("same", "same", "strcmp equal");
     check(strcmp("abc", "abd") < 0, 1, "strcmp less");
     check(strcmp("b", "a") > 0, 1, "strcmp greater");
-    for (i = 0; i < 5; i++) buf[i] = "hello"[i];
+    for (i = 0; i < 5; i++) { buf[i] = "hello"[i]; }
     buf[5] = 0;
     checkStr(buf, "hello", "copy a string");
     buf[0] = 'J';
@@ -278,19 +278,19 @@ void testLogic() {
     check(a > c || c > 100, 0, "both false");
     check(!(a < c) || b, 0, "not and or");
     counter = 0;
-    if (0 && inc()) counter += 100;
+    if (0 && inc()) { counter += 100; }
     check(counter, 0, "&& skips right when left is false");
-    if (1 || inc()) counter += 0;
+    if (1 || inc()) { counter += 0; }
     check(counter, 0, "|| skips right when left is true");
-    if (1 && inc()) counter += 0;
+    if (1 && inc()) { counter += 0; }
     check(counter, 1, "&& evaluates right when left is true");
-    if (0 || inc()) counter += 0;
+    if (0 || inc()) { counter += 0; }
     check(counter, 2, "|| evaluates right when left is false");
-    if (a < c && inc() && c > 100) counter += 100;
+    if (a < c && inc() && c > 100) { counter += 100; }
     check(counter, 3, "three-way and");
-    if (a > 0 && c > 0 && b == 0) counter = 50;
+    if (a > 0 && c > 0 && b == 0) { counter = 50; }
     check(counter, 50, "three-way and in a condition");
-    if (a == 3 || b == 3 || c == 3) counter = 60;
+    if (a == 3 || b == 3 || c == 3) { counter = 60; }
     check(counter, 60, "three-way or in a condition");
 }
 
@@ -359,7 +359,7 @@ void testAssignment() {
     check(c, -56, "char holds 8 bits, signed");
     k = c;
     check(k, -56, "char widens with its sign");
-    for (k = 0; k < 40; k++) l += l;
+    for (k = 0; k < 40; k++) { l += l; }
     check(l >> 30, 1024, "long holds 64 bits");
     check(l / 1000000, 1099511, "long division");
     l += 5;
@@ -404,7 +404,7 @@ void testPointers() {
     long la[3];
     long *lp;
     void *v;
-    for (i = 0; i < 5; i++) a[i] = i * 10;
+    for (i = 0; i < 5; i++) { a[i] = i * 10; }
     p = a;
     check(*p, 0, "deref");
     check(*(p + 2), 20, "pointer + int");
@@ -466,7 +466,7 @@ void testArrays() {
     long l[4];
     int i, j;
     for (i = 0; i < 8; i++) { a[i] = i * 3; c[i] = i + 60; }
-    for (i = 0; i < 4; i++) l[i] = i * 100000;
+    for (i = 0; i < 4; i++) { l[i] = i * 100000; }
     check(a[0], 0, "first");
     check(a[7], 21, "last");
     check(a[2 + 3], 15, "constant expression index");
@@ -498,9 +498,9 @@ void testArrays() {
     garr[3] = 4;
     garr[3] += garr[3];
     check(garr[3], 8, "global array");
-    for (i = 0; i < 8; i++) garr[i] = i;
+    for (i = 0; i < 8; i++) { garr[i] = i; }
     j = 0;
-    for (i = 0; i < 8; i++) j += garr[i];
+    for (i = 0; i < 8; i++) { j += garr[i]; }
     check(j, 28, "sum of a global array");
     gbuf[2] = 'q';
     check(gbuf[2], 'q', "global char array");
@@ -517,60 +517,62 @@ void testControl() {
     int i, j, n, found;
     int a[10];
     n = 0;
-    if (1) n = 1;
+    if (1) { n = 1; }
     check(n, 1, "if");
-    if (0) n = 2; else n = 3;
+    if (0) { n = 2; } else { n = 3; }
     check(n, 3, "else");
-    if (0) n = 4; else if (1) n = 5; else n = 6;
+    if (0) { n = 4; } else if (1) { n = 5; } else { n = 6; }
     check(n, 5, "else if");
     n = 0;
-    if (1) if (0) n = 1; else n = 2;
+    if (1) { if (0) { n = 1; } else { n = 2; } }
     check(n, 2, "else binds to the nearest if");
     i = 0;
-    while (i < 10) i++;
+    while (i < 10) { i++; }
     check(i, 10, "while");
     i = 0; n = 0;
     while (1) {
         i++;
-        if (i < 5) continue;
-        if (i > 8) break;
+        if (i < 5) { continue; }
+        if (i > 8) { break; }
         n += i;
     }
     check(n, 5 + 6 + 7 + 8, "while with continue and break");
     n = 0;
-    for (i = 0; i < 10; i++) n += i;
+    for (i = 0; i < 10; i++) { n += i; }
     check(n, 45, "for");
     n = 0;
-    for (int k = 0; k < 5; k++) n += k;
+    for (int k = 0; k < 5; k++) { n += k; }
     check(n, 10, "for with a declaration");
     n = 0;
-    for (int k = 1; k <= 3; k++) n += k * 100;
+    for (int k = 1; k <= 3; k++) { n += k * 100; }
     check(n, 600, "a second for reusing the name");
     n = 0;
     for (i = 0; i < 20; i++) {
-        if (i == 3 || i == 5) continue;
-        if (i >= 8) break;
+        if (i == 3 || i == 5) { continue; }
+        if (i >= 8) { break; }
         n += i;
     }
     check(n, 0 + 1 + 2 + 4 + 6 + 7, "for with continue and break");
     check(i, 8, "loop variable after break");
     n = 0;
-    for (i = 0; i < 4; i++)
+    for (i = 0; i < 4; i++) {
         for (j = 0; j < 4; j++) {
-            if (j > i) break;
+            if (j > i) { break; }
             n++;
         }
+    }
     check(n, 10, "break leaves only the inner loop");
-    for (i = 0; i < 10; i++) a[i] = i * i;
+    for (i = 0; i < 10; i++) { a[i] = i * i; }
     found = -1;
-    for (i = 0; i < 10 && found < 0; i++)
-        if (a[i] > 20) found = i;
+    for (i = 0; i < 10 && found < 0; i++) {
+        if (a[i] > 20) { found = i; }
+    }
     check(found, 5, "search with a compound condition");
     i = 0;
-    while (i < 10 && a[i] != 49) i++;
+    while (i < 10 && a[i] != 49) { i++; }
     check(i, 7, "while with a compound condition");
     n = 0;
-    for (i = 10; i > 0; i -= 3) n++;
+    for (i = 10; i > 0; i -= 3) { n++; }
     check(n, 4, "for counting down");
     n = 0;
     for (i = 0; i < 3; i++) {
@@ -598,7 +600,7 @@ void testScopes() {
     setGi(5);
     check(getGi(), 5, "set the global from a function");
     check(gi, 77, "the local is untouched");
-    for (int x = 10; x < 12; x++) check(x >= 10, 1, "for variable hides the outer one");
+    for (int x = 10; x < 12; x++) { check(x >= 10, 1, "for variable hides the outer one"); }
     check(x, 1, "outer variable after the loop");
     setGi(0);
 }
@@ -651,7 +653,7 @@ void testGlobals() {
     check(gi, 0, "int global");
     check(gl, 0, "long global");
     check(gc, 'z', "char global kept from before");
-    for (i = 0; i < 4; i++) check(glarr[i] == 0 || i == 1, 1, "global long array");
+    for (i = 0; i < 4; i++) { check(glarr[i] == 0 || i == 1, 1, "global long array"); }
     gi = 5;
     gi += 3;
     gi++;
@@ -706,7 +708,7 @@ int main(int argc, char **argv) {
     testGlobals();
     testFiles();
     testMain(argc, argv);
-    if (failures) printf("%d of %d checks FAILED\n", failures, checks);
-    else printf("all %d checks passed\n", checks);
+    if (failures) { printf("%d of %d checks FAILED\n", failures, checks); }
+    else { printf("all %d checks passed\n", checks); }
     return failures != 0;
 }

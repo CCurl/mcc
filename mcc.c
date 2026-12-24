@@ -47,7 +47,7 @@ char *readFile(char *name) {
 }
 
 int addSym(char *name, int kind, int type, int val) {
-    if (nsym >= SYM_MAX || poolLen + strlen(name) + 1 >= POOL_MAX) fatal("symbol table full");
+    if (nsym >= SYM_MAX || poolLen + strlen(name) + 1 >= POOL_MAX) { fatal("symbol table full"); }
     strcpy(pool + poolLen, name);
     symName[nsym] = pool + poolLen;
     poolLen += strlen(name) + 1;
@@ -59,8 +59,9 @@ int addSym(char *name, int kind, int type, int val) {
 }
 
 int lookup(char *name) {
-    for (int i = nsym - 1; i >= 0; i--)
-        if (strcmp(symName[i], name) == 0) return i;
+    for (int i = nsym - 1; i >= 0; i--) {
+        if (strcmp(symName[i], name) == 0) { return i; }
+    }
     return -1;
 }
 
@@ -89,22 +90,22 @@ void directive() {
     src++;
     if (strncmp(src, "include \"", 9) == 0) {
         src += 9;
-        while (*src && *src != '"') name[n++] = *src++;
+        while (*src && *src != '"') { name[n++] = *src++; } src++;
         name[n] = 0;
-        while (*src && *src != '\n') src++;
-        if (incDepth >= INC_DEPTH_MAX) fatal("includes nested too deeply");
+        while (*src && *src != '\n') { src++; }
+        if (incDepth >= INC_DEPTH_MAX) { fatal("includes nested too deeply"); }
         incStack[incDepth++] = src;
         src = readFile(name);
     } else {
-        while (*src && *src != '\n') src++;
+        while (*src && *src != '\n') { src++; }
     }
 }
 
 int esc(int c) {
-    if (c == 'n') return 10;
-    if (c == 't') return 9;
-    if (c == 'r') return 13;
-    if (c == '0') return 0;
+    if (c == 'n') { return 10; }
+    if (c == 't') { return 9; }
+    if (c == 'r') { return 13; }
+    if (c == '0') { return 0; }
     return c;
 }
 
@@ -122,10 +123,10 @@ void next() {
     while (1) {
         c = *src;
         if (c == '\n') { line++; src++; }
-        else if (c == ' ' || c == '\t' || c == '\r') src++;
-        else if (c == '/' && src[1] == '/') { while (*src && *src != '\n') src++; }
-        else if (c == '#') directive();
-        else if (c == 0 && incDepth > 0) src = incStack[--incDepth];
+        else if (c == ' ' || c == '\t' || c == '\r') { src++; }
+        else if (c == '/' && src[1] == '/') { while (*src && *src != '\n') { src++; } }
+        else if (c == '#') { directive(); }
+        else if (c == 0 && incDepth > 0) { src = incStack[--incDepth]; }
         else break;
     }
     if (c == 0) { tok = kEof; return; }
@@ -148,15 +149,16 @@ void next() {
                 n = *src++;
                 tokVal = tokVal * 16 + (n <= '9' ? n - '0' : (n | 32) - 'a' + 10);
             }
-        } else
-            while (isDigit(*src)) tokVal = tokVal * 10 + *src++ - '0';
+        } else {
+            while (isDigit(*src)) { tokVal = tokVal * 10 + *src++ - '0'; }
+        }
         tok = kNum;
         return;
     }
     if (c == '\'') {
         src++;
         tokVal = *src++;
-        if (tokVal == '\\') tokVal = esc(*src++);
+        if (tokVal == '\\') { tokVal = esc(*src++); }
         src++;
         tok = kNum;
         return;
@@ -165,9 +167,9 @@ void next() {
         src++;
         n = 0;
         while (*src != '"') {
-            if (*src == 0 || n >= STR_BUF_MAX - 1) fatal("bad string literal");
+            if (*src == 0 || n >= STR_BUF_MAX - 1) { fatal("bad string literal"); }
             c = *src++;
-            if (c == '\\') c = esc(*src++);
+            if (c == '\\') { c = esc(*src++); }
             strBuf[n++] = c;
         }
         src++;
@@ -179,7 +181,7 @@ void next() {
     if (two('=', '=', kEq) || two('!', '=', kNe) || two('<', '=', kLe) || two('>', '=', kGe) ||
             two('&', '&', kAnd) || two('|', '|', kOr) || two('<', '<', kShl) || two('>', '>', kShr) ||
             two('+', '+', kInc) || two('-', '-', kDec) || two('+', '=', kAddEq) || two('-', '=', kSubEq))
-        return;
+        { return; }
     tok = c;
     src++;
 }
@@ -193,7 +195,7 @@ void next() {
 // ---- begin intermediate representation ----
 
 void emitIR(int op, long a, long b, long c) {
-    if (irLen >= IR_MAX) fatal("function too large");
+    if (irLen >= IR_MAX) { fatal("function too large"); }
     irOp[irLen] = op;
     irA[irLen] = a;
     irB[irLen] = b;
@@ -224,8 +226,8 @@ char *cmpName(int op) {                          // condition suffix for setcc
 }
 
 void signExt(int t) {                            // sign-extend rax from type t (only char and int need it)
-    if (t == tChar) ins("movsx rax,al");
-    else if (t == tInt) ins("movsxd rax,eax");
+    if (t == tChar) { ins("movsx rax,al"); }
+    else if (t == tInt) { ins("movsxd rax,eax"); }
 }
 
 // rax = left, rcx = right; leaves left <op> right in rax
@@ -236,11 +238,11 @@ void emitBin(int op) {
         ins("idiv rcx");
         if (op == '%') ins("mov rax,rdx");
     }
-    else if (op == kShl) ins("shl rax,cl");
-    else if (op == kShr) ins("sar rax,cl");
-    else if (op == '+' || op == '-' || op == '&' || op == '|' || op == '^')
+    else if (op == kShl) { ins("shl rax,cl"); }
+    else if (op == kShr) { ins("sar rax,cl"); }
+    else if (op == '+' || op == '-' || op == '&' || op == '|' || op == '^') {
         printf("\t%s rax,rcx\n", aluName(op));
-    else {
+    } else {
         printf("\tcmp rax,rcx\n\tset%s al\n", cmpName(op));
         ins("movzx rax,al");
     }
@@ -259,51 +261,43 @@ void emitCall(int id, int rt) {
 // prints one IR op; the pushes and pops are already explicit iPushReg/iPopReg ops
 void emitOp(int op, long a, long b, long c) {
     int s = sizeOf(a);
-    if (op == iPushLit) printf("\tpush %ld\n", a);
-    else if (op == iMovALit) printf("\tmov %s,%ld\n", rn(a), b);
-    else if (op == iMovAB) printf("\tmov %s,%s\n", rn(a), rn(b));
-    else if (op == iSubRsp) printf("\tsub rsp,%ld\n", a);
-    else if (op == iPushTop) printf("\tpush qword [rsp]\n");
-    else if (op == iPushReg) printf("\tpush %s\n", rn(a));
-    else if (op == iPopReg) printf("\tpop %s\n", rn(a));
-    else if (op == iAddrLocal) printf("\tlea rax,[rbp%ld]\n", a);
-    else if (op == iAddrGlobal) printf("\tlea rax,[_%s]\n", symName[a]);
-    else if (op == iAddrStr) printf("\tlea rax,[L%ld]\n", a);
-    else if (op == iPushLocal) printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a);
-    else if (op == iLoad) {
-        printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));
-    }
+    if (op == iPushLit) {printf("\tpush %ld\n", a); }
+    else if (op == iMovALit) {printf("\tmov %s,%ld\n", rn(a), b); }
+    else if (op == iMovAB) {printf("\tmov %s,%s\n", rn(a), rn(b)); }
+    else if (op == iSubRsp) {printf("\tsub rsp,%ld\n", a); }
+    else if (op == iPushTop) {printf("\tpush qword [rsp]\n"); }
+    else if (op == iPushReg) {printf("\tpush %s\n", rn(a)); }
+    else if (op == iPopReg) {printf("\tpop %s\n", rn(a)); }
+    else if (op == iAddrLocal) {printf("\tlea rax,[rbp%ld]\n", a); }
+    else if (op == iAddrGlobal) {printf("\tlea rax,[_%s]\n", symName[a]); }
+    else if (op == iAddrStr) {printf("\tlea rax,[L%ld]\n", a); }
+    else if (op == iPushLocal) {printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a); }
+    else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
     else if (op == iStore) {
         printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax");
-    }
-    else if (op == iDrop) ins("add rsp,8");
-    else if (op == iBin) emitBin(a);
-    else if (op == iNeg) ins("neg rax");
-    else if (op == iNot) ins("not rax");
-    else if (op == iSext) signExt(a);
-    else if (op == iLabel) printf("L%ld:\n", a);
-    else if (op == iJump) printf("\tjmp L%ld\n", a);
+    } else if (op == iDrop) { ins("add rsp,8"); }
+    else if (op == iBin) { emitBin(a); }
+    else if (op == iNeg) { ins("neg rax"); }
+    else if (op == iNot) { ins("not rax"); }
+    else if (op == iSext) { signExt(a); }
+    else if (op == iLabel) { printf("L%ld:\n", a); }
+    else if (op == iJump) { printf("\tjmp L%ld\n", a); }
     else if (op == iJz) {
         ins("test rax,rax");
         printf("\tje L%ld\n", a);
-    }
-    else if (op == iJnz) {
+    } else if (op == iJnz) {
         ins("test rax,rax");
         printf("\tjne L%ld\n", a);
-    }
-    else if (op == iCall) emitCall(a, c);
-    else if (op == iRet) ins("ret");
-    else if (op == iParam) printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b]));
+    } else if (op == iCall) { emitCall(a, c); }
+    else if (op == iRet) { ins("ret"); }
+    else if (op == iParam) { printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b])); }
     else if (op == iIncMem) {
-        if (c == 2) printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s));
-        if (b == 1) printf("\tinc %s [rax]\n", sizeName(s));
-        else if (b == -1) printf("\tdec %s [rax]\n", sizeName(s));
-        else printf("\tadd %s [rax],%ld\n", sizeName(s), b);
-        if (c == 1) {
-            printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s));   // reload, so a char wraps like the stored value
-        }
-    }
-    else if (op == iNoop) {}
+        if (c == 2) { printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s)); }
+        if (b == 1) { printf("\tinc %s [rax]\n", sizeName(s)); }
+        else if (b == -1) { printf("\tdec %s [rax]\n", sizeName(s)); }
+        else { printf("\tadd %s [rax],%ld\n", sizeName(s), b); }
+        if (c == 1) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
+    } else if (op == iNoop) {}
 }
 
 void popReg(int r) { emitIR(iPopReg, r, 0, 0); }
@@ -317,69 +311,59 @@ void unaryOp(int op, long a, long b, long c) {
 
 void emit(int op, long a, long b, long c) {
     if (op == iPushLit) {
-        if (isBTWi(a, -1000000000, 1000000000)) emitIR(iPushLit, a, 0, 0);
+        if (isBTWi(a, -1000000000, 1000000000)) { emitIR(iPushLit, a, 0, 0); }
         else {
             emitIR(iMovALit, RAX, a, 0);
             pushReg(RAX);
         }
-    }
-    else if (op == iAddrLocal || op == iAddrGlobal || op == iAddrStr) {
+    } else if (op == iAddrLocal || op == iAddrGlobal || op == iAddrStr) {
         emitIR(op, a, b, c);
         pushReg(RAX);
-    }
-    else if (op == iPushLocal) {
+    } else if (op == iPushLocal) {
         emitIR(op, a, b, c);
         pushReg(RAX);
-    }
-    else if (op == iLoad || op == iNeg || op == iNot || op == iSext) unaryOp(op, a, b, c);
+    } else if (op == iLoad || op == iNeg || op == iNot || op == iSext) { unaryOp(op, a, b, c); }
     else if (op == iJz || op == iJnz) {
         popReg(RAX);
         emitIR(op, a, b, c);
-    }
-    else if (op == iRet) {
+    } else if (op == iRet) {
         popReg(RAX);         // the return value
         emitIR(iMovAB, RSP, RBP, 0);
         popReg(RBP);
         emitIR(iRet, 0, 0, 0);
-    }
-    else if (op == iStore) {
+    } else if (op == iStore) {
         popReg(RAX);
         popReg(RDX);
         emitIR(op, a, b, c);
         pushReg(RAX);
-    }
-    else if (op == iBin) {
+    } else if (op == iBin) {
         popReg(RCX);
         popReg(RAX);
         emitIR(op, a, b, c);
         pushReg(RAX);
-    }
-    else if (op == iSwap) {
+    } else if (op == iSwap) {
         popReg(RAX);
         popReg(RCX);
         pushReg(RAX);
         pushReg(RCX);
-    }
-    else if (op == iCall) {
-        for (int k = b - 1; k >= 0; k--) popReg(argRegs[k]);   // arguments, last one first
+    } else if (op == iCall) {
+        for (int k = b - 1; k >= 0; k--) { popReg(argRegs[k]); }  // arguments, last one first
         pushReg(RSP);                                      // saved rsp, used to restore it after the call
         emitIR(iPushTop, 0, 0, 0);                         // second copy, so the restore works for either alignment
         emitIR(op, a, b, c);
         pushReg(RAX);
-    }
-    else if (op == iIncMem) {
+    } else if (op == iIncMem) {
         popReg(RAX);
         emitIR(op, a, b, c);
         if (c == 1) pushReg(RAX);
         else if (c == 2) pushReg(RDX);
-    }
-    else emitIR(op, a, b, c);
+    } else emitIR(op, a, b, c);
 }
 
 // string data is placed at the end of the function with postpone, like the rest of its data
 void emitString(long label, long off, long len) {
     printf("postpone { L%ld: db ", label);
-    for (long k = 0; k < len; k++) printf("%d,", strPool[off + k]);
+    for (long k = 0; k < len; k++) { printf("%d,", strPool[off + k]); }
     printf("0 }\n");
 }
 
@@ -406,8 +390,8 @@ long foldBin(int op, long a, long b) {
 // operands are ints, so the only folds that can go wrong are division by zero, out-of-range
 // shift counts, and a result that does not fit in an int (irA is an int)
 int canBeFolded(int op, long a, long b) {
-    if ((op == '/' || op == '%') && b == 0) return 0;
-    if ((op == kShl || op == kShr) && !isBTWi(b, 0, 30)) return 0;
+    if ((op == '/' || op == '%') && b == 0) { return 0; }
+    if ((op == kShl || op == kShr) && !isBTWi(b, 0, 30)) { return 0; }
     return isBTWi(foldBin(op, a, b), -INT32_MAX, INT32_MAX);
 }
 
@@ -511,7 +495,7 @@ void emitFunction(int id) {
     printf("if used _%s\n_%s:\n", symName[id], symName[id]);
     for (int i = 0; i < irLen; i++) { emitOp(irOp[i], irA[i], irB[i], irC[i]); }
     for (int i = 0; i < irLen; i++) {
-        if (irOp[i] == iAddrStr) emitString(irA[i], irB[i], irC[i]);
+        if (irOp[i] == iAddrStr) { emitString(irA[i], irB[i], irC[i]); }
     }
     printf("end if\n");
 }
@@ -520,10 +504,10 @@ void emitFunction(int id) {
 // ---------------------------------------------------------------- types
 
 int sizeOf(int t) {
-    if (t >= 8) return 8;
-    if (t == tChar) return 1;
-    if (t == tInt) return 4;
-    if (t == tLong) return 8;
+    if (t >= 8) { return 8; }
+    if (t == tChar) { return 1; }
+    if (t == tInt) { return 4; }
+    if (t == tLong) { return 8; }
     return 1;
 }
 
@@ -531,11 +515,11 @@ int isType(int t) { return t == kInt || t == kChar || t == kLong || t == kVoid; 
 
 int baseType() {
     int t = 0;
-    if (tok == kChar) t = tChar;
-    else if (tok == kInt) t = tInt;
-    else if (tok == kLong) t = tLong;
-    else if (tok == kVoid) t = tVoid;
-    else fatal("type expected");
+    if (tok == kChar) { t = tChar; }
+    else if (tok == kInt) { t = tInt; }
+    else if (tok == kLong) { t = tLong; }
+    else if (tok == kVoid) { t = tVoid; }
+    else { fatal("type expected"); }
     next();
     return t;
 }
@@ -552,21 +536,21 @@ int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no
 // stack holds its address instead; rv() turns that into the value.
 
 int prec(int t) {
-    if (t == kOr) return 1;
-    if (t == kAnd) return 2;
-    if (t == '|') return 3;
-    if (t == '^') return 4;
-    if (t == '&') return 5;
-    if (t == kEq || t == kNe) return 6;
-    if (t == '<' || t == '>' || t == kLe || t == kGe) return 7;
-    if (t == kShl || t == kShr) return 8;
-    if (t == '+' || t == '-') return 9;
-    if (t == '*' || t == '/' || t == '%') return 10;
+    if (t == kOr) { return 1; }
+    if (t == kAnd) { return 2; }
+    if (t == '|') { return 3; }
+    if (t == '^') { return 4; }
+    if (t == '&') { return 5; }
+    if (t == kEq || t == kNe) { return 6; }
+    if (t == '<' || t == '>' || t == kLe || t == kGe) { return 7; }
+    if (t == kShl || t == kShr) { return 8; }
+    if (t == '+' || t == '-') { return 9; }
+    if (t == '*' || t == '/' || t == '%') { return 10; }
     return 0;
 }
 
 void rv() {
-    if (lv) emit(iLoad, ty, 0, 0);
+    if (lv) { emit(iLoad, ty, 0, 0); }
     lv = 0;
 }
 
@@ -604,19 +588,19 @@ void arithOp(int op, int lt, int rt) {
 // System V call: args pushed left to right; the IR call op pops them into registers
 void call(int id) {
     int n = 0, rt;
-    if (id < 0) fatal("call to undeclared function");
-    if (symKind[id] != sFunc) fatal("not a function");
+    if (id < 0) { fatal("call to undeclared function"); }
+    if (symKind[id] != sFunc) { fatal("not a function"); }
     rt = symType[id];
     next();
     while (tok != ')') {
         assign();
         rv();
         n++;
-        if (tok == ',') next();
+        if (tok == ',') { next(); }
         else break;
     }
     expect(')');
-    if (n > ARG_REGS_MAX) fatal("too many arguments");
+    if (n > ARG_REGS_MAX) { fatal("too many arguments"); }
     emit(iCall, id, n, rt);
     ty = rt;
     lv = 0;
@@ -660,14 +644,14 @@ void primary() {
                 lv = 0;
             } else lv = 1;
         }
-    } else fatal("syntax error");
+    } else { fatal("syntax error"); }
 }
 
 // ++/-- on an lvalue; post=1 leaves the old value on the stack
 void incDec(int op, int post) {
     int t = ty, d = 1;
-    if (!lv) fatal("lvalue required");
-    if (t >= 8) d = sizeOf(t - 8);
+    if (!lv) { fatal("lvalue required"); }
+    if (t >= 8) { d = sizeOf(t - 8); }
     if (op == kDec) d = -d;
     emit(iIncMem, t, d, post ? 2 : 1);       // [addr] -> [old] or [new]
     lv = 0;
@@ -681,7 +665,7 @@ void postfixOps() {
             next();
             rv();
             t = ty;
-            if (t < 8) fatal("subscript of non-pointer");
+            if (t < 8) { fatal("subscript of non-pointer"); }
             expr();
             rv();
             scaleTop(sizeOf(t - 8));
@@ -693,7 +677,7 @@ void postfixOps() {
             t = tok;
             next();
             incDec(t, 1);
-        } else break;
+        } else { break; }
     }
 }
 
@@ -722,7 +706,7 @@ void unary() {
     } else if (tok == '&') {
         next();
         unary();
-        if (!lv) fatal("cannot take address");
+        if (!lv) { fatal("cannot take address"); }
         lv = 0;
         ty += 8;
     } else if (tok == kInc || tok == kDec) {
@@ -737,7 +721,7 @@ void unary() {
             expect(')');
             unary();
             rv();
-            if (t == tChar || t == tInt) emit(iSext, t, 0, 0);
+            if (t == tChar || t == tInt) { emit(iSext, t, 0, 0); }
             ty = t;
         } else {
             expr();
@@ -866,7 +850,7 @@ void localDecl() {
     int bt = baseType(), t, id, n, sz;
     while (1) {
         t = stars(bt);
-        if (tok != kId) fatal("variable name expected");
+        if (tok != kId) { fatal("variable name expected"); }
         id = addSym(tokName, sLocal, t, 0);
         next();
         sz = 8;
@@ -880,7 +864,7 @@ void localDecl() {
         locOff += sz;
         symVal[id] = -locOff;
         if (tok == '=') {
-            if (symArr[id]) fatal("array initialiser not supported");
+            if (symArr[id]) { fatal("array initialiser not supported"); }
             next();
             emit(iAddrLocal, symVal[id], 0, 0);
             assign();
@@ -898,7 +882,7 @@ void compound() {
     int save = nsym;
     expect('{');
     while (tok != '}') {
-        if (tok == kEof) fatal("unexpected end of file");
+        if (tok == kEof) { fatal("unexpected end of file"); }
         stmt();
     }
     next();
@@ -907,9 +891,9 @@ void compound() {
 
 void stmt() {
     int l1, l2, l3, l4, oldBrk, oldCont, save;
-    if (tok == '{') compound();
-    else if (isType(tok)) localDecl();
-    else if (tok == ';') next();
+    if (tok == '{') { compound(); }
+    else if (isType(tok)) { localDecl(); }
+    else if (tok == ';') { next(); }
     else if (tok == kIf) {
         next();
         l1 = newLbl();
@@ -938,7 +922,7 @@ void stmt() {
             // layout: init; l1: cond; jz l2; jmp l4; l3: step; jmp l1; l4: body; jmp l3; l2:
             next();
             expect('(');
-            if (isType(tok)) localDecl();
+            if (isType(tok)) { localDecl(); }
             else {
                 expr();
                 emit(iDrop, 0, 0, 0);
@@ -968,12 +952,12 @@ void stmt() {
         if (tok != ';') {
             expr();
             rv();
-        } else emit(iPushLit, 0, 0, 0);
+        } else { emit(iPushLit, 0, 0, 0); }
         expect(';');
         emit(iRet, 0, 0, 0);
     } else if (tok == kBreak || tok == kContinue) {
         l1 = tok == kBreak ? brkLbl : contLbl;
-        if (l1 == 0) fatal("break/continue outside a loop");
+        if (l1 == 0) { fatal("break/continue outside a loop"); }
         next();
         expect(';');
         emit(iJump, l1, 0, 0);
@@ -990,7 +974,7 @@ void enumDecl() {
     next();
     expect('{');
     while (tok != '}') {
-        if (tok != kId) fatal("enumerator expected");
+        if (tok != kId) { fatal("enumerator expected"); }
         id = addSym(tokName, sEnum, tInt, 0);
         next();
         if (tok == '=') {
@@ -999,7 +983,7 @@ void enumDecl() {
             expect(kNum);
         }
         symVal[id] = v++;
-        if (tok == ',') next();
+        if (tok == ',') { next(); }
     }
     next();
     expect(';');
@@ -1008,7 +992,7 @@ void enumDecl() {
 // parses the parameter list after the name; emits a function if a body follows
 void funcDecl(char *nm, int rt) {
     int id = lookup(nm), save, n = 0, t, i, pid, frame;
-    if (id < 0 || symKind[id] != sFunc) id = addSym(nm, sFunc, rt, 0);
+    if (id < 0 || symKind[id] != sFunc) { id = addSym(nm, sFunc, rt, 0); }
     save = nsym;
     locOff = 0;
     next();
@@ -1016,15 +1000,15 @@ void funcDecl(char *nm, int rt) {
         if (tok == kEllipsis) { next(); break; }
         t = stars(baseType());
         if (tok == kId) { pid = addSym(tokName, sLocal, t, 0); next(); }
-        else pid = addSym("", sLocal, t, 0);
+        else { pid = addSym("", sLocal, t, 0); }
         if (tok == '[') { next(); expect(']'); symType[pid] += 8; }
         locOff += 8;
         symVal[pid] = -locOff;
         n++;
-        if (tok == ',') next();
+        if (tok == ',') { next(); }
     }
     expect(')');
-    if (n > ARG_REGS_MAX) fatal("too many parameters");
+    if (n > ARG_REGS_MAX) { fatal("too many parameters"); }
     if (tok == ';') {
         next();
         nsym = save;
@@ -1036,7 +1020,7 @@ void funcDecl(char *nm, int rt) {
     emitIR(iMovAB, RBP, RSP, 0);
     frame = irLen;
     emitIR(iSubRsp, 0, 0, 0);             // frame size is patched in below, once locals are known
-    for (i = 0; i < n; i++) emit(iParam, symVal[save + i], i, 0);
+    for (i = 0; i < n; i++) { emit(iParam, symVal[save + i], i, 0); }
     compound();
     emit(iPushLit, 0, 0, 0);               // falling off the end returns 0
     emit(iRet, 0, 0, 0);
@@ -1053,7 +1037,7 @@ void topLevel() {
     bt = baseType();
     while (1) {
         t = stars(bt);
-        if (tok != kId) fatal("name expected");
+        if (tok != kId) { fatal("name expected"); }
         strcpy(nm, tokName);
         next();
         if (tok == '(') { funcDecl(nm, t); return; }
@@ -1065,7 +1049,7 @@ void topLevel() {
         }
         id = addSym(nm, sGlobal, t, (n > 0 ? n : 1) * sizeOf(t));
         symArr[id] = n > 0;
-        if (tok == ',') next();
+        if (tok == ',') { next(); }
         else break;
     }
     expect(';');
@@ -1076,7 +1060,7 @@ void compileFile(char *path) {
     src = readFile(path);
     line = 1;
     next();
-    while (tok != kEof) topLevel();
+    while (tok != kEof) { topLevel(); }
 }
 
 // syscall(n, a, b, c) is the only code not written in C
@@ -1101,7 +1085,10 @@ int main(int argc, char **argv) {
     createSyscall();
     compileFile(argv[1]);
     printf("postpone { segment readable writeable }\n");
-    for (int i = 0; i < nsym; i++)
-        if (symKind[i] == sGlobal) { printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]); }
+    for (int i = 0; i < nsym; i++) {
+        if (symKind[i] == sGlobal) {
+            printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
+        }
+    }
     return 0;
 }
