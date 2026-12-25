@@ -236,6 +236,15 @@ char *cmpName(int op) {                          // condition suffix for setcc
     return "ne";
 }
 
+char *jccName(int op, int onTrue) {              // condition suffix for jcc; the inverse when !onTrue
+    if (op == '<') { return onTrue ? "l" : "ge"; }
+    if (op == '>') { return onTrue ? "g" : "le"; }
+    if (op == kLe) { return onTrue ? "le" : "g"; }
+    if (op == kGe) { return onTrue ? "ge" : "l"; }
+    if (op == kEq) { return onTrue ? "e" : "ne"; }
+    return onTrue ? "ne" : "e";
+}
+
 void signExt(int t) {                            // sign-extend rax from type t (only char and int need it)
     if (t == tChar) { ins("movsx rax,al"); }
     else if (t == tInt) { ins("movsxd rax,eax"); }
@@ -259,13 +268,10 @@ void emitBin(int op) {
     }
 }
 
-// The arguments are already in their registers and the old rsp is already pushed twice (see emit).
-// rsp is aligned to 16 around the call by saving the old rsp on the (re-aligned) stack. Result in rax.
+// The arguments are already in their registers. No libc or SSE is used, so rsp is not aligned. Result in rax.
 void emitCall(int id, int rt) {
     ins("xor eax,eax");                          // al = 0 for variadic callees
-    ins("and rsp,-16");
     printf("\tcall _%s\n", symName[id]);
-    ins("mov rsp,[rsp+8]");
     signExt(rt);
 }
 
@@ -283,6 +289,16 @@ void emitOp(int op, long a, long b, long c) {
     else if (op == iAddrGlobal) { printf("\tlea rax,[_%s]\n", symName[a]); }
     else if (op == iAddrStr) { printf("\tlea rax,[L%ld]\n", a); }
     else if (op == iPushLocal) { printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a); }
+    else if (op == iLoadGlobal) { printf("\t%s rax,%s [_%s]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), symName[a]); }
+    else if (op == iIncGlobal) {
+        int t = c / 4, mode = c % 4, gs = sizeOf(t);
+        if (mode == 2) { printf("\t%s rdx,%s [_%s]\n", loadOp(gs), sizeName(gs), symName[a]); }
+        if (b == 1) { printf("\tinc %s [_%s]\n", sizeName(gs), symName[a]); }
+        else if (b == -1) { printf("\tdec %s [_%s]\n", sizeName(gs), symName[a]); }
+        else { printf("\tadd %s [_%s],%ld\n", sizeName(gs), symName[a], b); }
+        if (mode == 1) { printf("\t%s rax,%s [_%s]\n", loadOp(gs), sizeName(gs), symName[a]); }
+    }
+    else if (op == iJcc) { printf("\tcmp rax,rcx\n\tj%s L%ld\n", jccName(b, c), a); }
     else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
     else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
     else if (op == iBin) { emitBin(a); }
@@ -307,6 +323,14 @@ void emitOp(int op, long a, long b, long c) {
         if (t == tChar) { printf("\tmovsx %s,%s\n", rn(a), regName8[a]); }
         else if (t == tInt) { printf("\tmovsxd %s,%s\n", rn(a), regName32[a]); }
         if (mode == 1) { printf("\tpush %s\n", rn(a)); }
+    }
+    else if (op == iIncLocal) {
+        int t = c / 4, mode = c % 4, ls = sizeOf(t);
+        if (mode == 2) { printf("\t%s rdx,%s [rbp%ld]\n", loadOp(ls), sizeName(ls), a); }
+        if (b == 1) { printf("\tinc %s [rbp%ld]\n", sizeName(ls), a); }
+        else if (b == -1) { printf("\tdec %s [rbp%ld]\n", sizeName(ls), a); }
+        else { printf("\tadd %s [rbp%ld],%ld\n", sizeName(ls), a, b); }
+        if (mode == 1) { printf("\t%s rax,%s [rbp%ld]\n", loadOp(ls), sizeName(ls), a); }
     }
     else if (op == iIncMem) {
         if (c == 2) { printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s)); }
@@ -365,8 +389,6 @@ void emit(int op, long a, long b, long c) {
         pushReg(RCX);
     } else if (op == iCall) {
         for (int k = b - 1; k >= 0; k--) { popReg(argRegs[k]); }  // arguments, last one first
-        pushReg(RSP);                                      // saved rsp, used to restore it after the call
-        emitIR(iPushTop, 0, 0, 0);                         // second copy, so the restore works for either alignment
         emitIR(op, a, b, c);
         pushReg(RAX);
     } else if (op == iIncMem) {
@@ -463,14 +485,57 @@ int optimizeFunction() {
             irOp[n] = iNoop;
             isOptimized = 1;
         } else if (irOp[i] == iAddrLocal && irOp[n] == iLoad) {
+            // iPushLocal only loads rax, so the value is the same whatever follows the iLoad
+            printf("; addrLocal/load -> pushLocal at %d\n", i);
+            irB[i] = irA[n];
+            irOp[i] = iPushLocal;
+            irOp[n] = iNoop;
+            isOptimized = 1;
+        } else if (irOp[i] == iAddrLocal && irOp[n] == iIncMem) {
+            // the increment goes straight to the local; a pushed result that is dropped is removed first
             j = nextOp(n + 1);
-            if (j < irLen && irOp[j] == iPushReg && irA[j] == RAX) {
-                printf("; addrLocal/load -> pushLocal at %d\n", i);
-                irB[i] = irA[n];
-                irOp[i] = iPushLocal;
-                irOp[n] = iNoop;
-                isOptimized = 1;
+            int k = nextOp(j + 1);
+            if (irC[n] != 0 && j < irLen && irOp[j] == iPushReg && irA[j] == (irC[n] == 2 ? RDX : RAX) && k < irLen && irOp[k] == iDrop) {
+                irC[n] = 0;
+                irOp[j] = iNoop;
+                irOp[k] = iNoop;
             }
+            printf("; addrLocal/incMem -> incLocal at %d\n", i);
+            irB[i] = irB[n];
+            irC[i] = irA[n] * 4 + irC[n];
+            irOp[i] = iIncLocal;
+            irOp[n] = iNoop;
+            isOptimized = 1;
+        } else if (irOp[i] == iAddrGlobal && irOp[n] == iLoad) {
+            printf("; addrGlobal/load -> loadGlobal at %d\n", i);
+            irB[i] = irA[n];
+            irOp[i] = iLoadGlobal;
+            irOp[n] = iNoop;
+            isOptimized = 1;
+        } else if (irOp[i] == iAddrGlobal && irOp[n] == iIncMem) {
+            // same as the local case: a pushed result that is dropped is removed first
+            j = nextOp(n + 1);
+            int k = nextOp(j + 1);
+            if (irC[n] != 0 && j < irLen && irOp[j] == iPushReg && irA[j] == (irC[n] == 2 ? RDX : RAX) && k < irLen && irOp[k] == iDrop) {
+                irC[n] = 0;
+                irOp[j] = iNoop;
+                irOp[k] = iNoop;
+            }
+            printf("; addrGlobal/incMem -> incGlobal at %d\n", i);
+            irB[i] = irB[n];
+            irC[i] = irA[n] * 4 + irC[n];
+            irOp[i] = iIncGlobal;
+            irOp[n] = iNoop;
+            isOptimized = 1;
+        } else if (irOp[i] == iBin && (irA[i] == '<' || irA[i] == '>' || irA[i] == kLe || irA[i] == kGe || irA[i] == kEq || irA[i] == kNe) && (irOp[n] == iJz || irOp[n] == iJnz) && irB[n] == RAX) {
+            // the flags from cmp go straight to the jump; the 0/1 result is not needed
+            printf("; compare/jump -> jcc at %d\n", i);
+            irB[i] = irA[i];
+            irA[i] = irA[n];
+            irC[i] = irOp[n] == iJnz;
+            irOp[i] = iJcc;
+            irOp[n] = iNoop;
+            isOptimized = 1;
         } else if (irOp[i] == iIncReg && irC[i] % 4 != 0 && irOp[n] == iDrop) {
             printf("; dropping the value of iIncReg at %d\n", i);
             irC[i] -= irC[i] % 4;
@@ -507,7 +572,9 @@ void initIrNames() {
     irNames[iParam] = "iParam";              irNames[iIncMem] = "iIncMem";
     irNames[iNoop] = "iNoop";                irNames[iSubRsp] = "iSubRsp";
     irNames[iSaveReg] = "iSaveReg";          irNames[iRestoreReg] = "iRestoreReg";
-    irNames[iIncReg] = "iIncReg";
+    irNames[iIncReg] = "iIncReg";            irNames[iIncLocal] = "iIncLocal";
+    irNames[iLoadGlobal] = "iLoadGlobal";    irNames[iIncGlobal] = "iIncGlobal";
+    irNames[iJcc] = "iJcc";
 }
 
 // Output IRs for analysis and debugging purposes

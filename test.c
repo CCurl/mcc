@@ -681,6 +681,55 @@ void testRegParams() {
     check(regCharDec(-128), 127, "char param wraps");
 }
 
+void testLocalIncs() {
+    int i; char c; long l;
+    i = 5; c = 127; l = 10;
+    i++; ++i; i--; i += 3;
+    check(i, 9, "int local statement inc/dec");
+    check(i++, 9, "int local post-inc value");
+    check(++i, 11, "int local pre-inc value");
+    check(i--, 11, "int local post-dec value");
+    c++;
+    check(c, -128, "char local wraps on inc");
+    check(c--, -128, "char local post-dec value");
+    check(c, 127, "char local after dec");
+    l--; l--;
+    check(l, 8, "long local dec");
+    check(--l, 7, "long local pre-dec value");
+}
+
+void testCmpBranches() {
+    int a, b, r;
+    a = -3; b = 2; r = 0;
+    if (a < b) { r = r + 1; }
+    if (a > b) { r = r + 10; }
+    if (a <= -3) { r = r + 100; }
+    if (a >= -2) { r = r + 1000; }
+    if (a == -3) { r = r + 10000; }
+    if (a != -3) { r = r + 100000; }
+    check(r, 10101, "compare branches, true and false");
+    r = 0;
+    if (a > b) { r = 1; } else { r = 2; }
+    check(r, 2, "compare branch else");
+    if (a < b && b != 2) { r = 3; } else { r = 4; }
+    check(r, 4, "compare in && with else");
+    while (a < 2) { a++; }
+    check(a, 2, "compare in while");
+}
+
+void testGlobalIncs() {
+    gi = 5; gl = 10; gc = 127;
+    gi++; ++gi; gi--;
+    check(gi, 6, "int global statement inc/dec");
+    check(gi++, 6, "int global post-inc value");
+    check(++gi, 8, "int global pre-inc value");
+    check(gl--, 10, "long global post-dec value");
+    check(gl, 9, "long global after dec");
+    gc++;
+    check(gc, -128, "char global wraps on inc");
+    check(--gc, 127, "char global pre-dec wraps back");
+}
+
 void testGlobals() {
     int i;
     gi = 0; gl = 0;
@@ -741,6 +790,9 @@ int main(int argc, char **argv) {
     testFunctions();
     testGlobals();
     testRegParams();
+    testLocalIncs();
+    testCmpBranches();
+    testGlobalIncs();
     testFiles();
     testMain(argc, argv);
     if (failures) { printf("%d of %d checks FAILED\n", failures, checks); }

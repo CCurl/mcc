@@ -1,7 +1,13 @@
 #include "runtime.c"
 
-int mil(int n) { return n*1000*1000; }
+int mil(int n) {
+    return n*1000*1000;
+}
 
-void run(long i) { while (i) { i--; } }
+void bench(long num) {
+    while (num) { num--; }
+}
 
-void main() { run(mil(1000)); }
+void main() {
+    bench(mil(1000));
+}
