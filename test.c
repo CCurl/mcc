@@ -647,6 +647,40 @@ void testFunctions() {
     check(sum6(1, 1, 1, 1, 1, 1) + sum6(2, 2, 2, 2, 2, 2), 111111 * 3, "two six-argument calls");
 }
 
+// Parameters 1-3 live in callee-saved registers; the 4th is passed in memory.
+int regSum(int a, int b, int c, int d) { return a + b * 10 + c * 100 + d * 1000; }
+
+int regBump(int a, char c, int d) {
+    a += 5;
+    a++;
+    --a;
+    c = c + 1;
+    d = d - 1;
+    return a * 10000 + c * 100 + d;
+}
+
+int regOuter(int p) {
+    int r = regSum(p, p, p, p);   // clobbers the registers used for parameters
+    return p * 1000 + r;
+}
+
+char regChar(char c) { return c; }
+int regPost(int a) { int old = a++; return old * 100 + a; }
+int regPre(int a) { return ++a * 100 + a; }
+int regWrap(int a) { a++; return a; }
+int regCharDec(char c) { c--; return c; }
+
+void testRegParams() {
+    check(regSum(1, 2, 3, 4), 4321, "reg params");
+    check(regBump(1, 'a', 7), 60000 + 9800 + 6, "reg params update");
+    check(regOuter(2), 4222, "callee-saved");
+    check(regChar(200), -56, "char param sign-extends");
+    check(regPost(5), 506, "post-increment value on reg param");
+    check(regPre(5), 606, "pre-increment value on reg param");
+    check(regWrap(2147483647), 0 - 2147483647 - 1, "int param wraps");
+    check(regCharDec(-128), 127, "char param wraps");
+}
+
 void testGlobals() {
     int i;
     gi = 0; gl = 0;
@@ -706,6 +740,7 @@ int main(int argc, char **argv) {
     testScopes();
     testFunctions();
     testGlobals();
+    testRegParams();
     testFiles();
     testMain(argc, argv);
     if (failures) { printf("%d of %d checks FAILED\n", failures, checks); }

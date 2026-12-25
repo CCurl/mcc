@@ -55,6 +55,8 @@ int addSym(char *name, int kind, int type, int val) {
     symType[nsym] = type;
     symVal[nsym] = val;
     symArr[nsym] = 0;
+    symParam[nsym] = 0;
+    symReg[nsym] = 0;
     return nsym++;
 }
 
@@ -70,8 +72,17 @@ void initSyms() {
     regName[4] = "rsp"; regName[5] = "rbp"; regName[6] = "rsi"; regName[7] = "rdi";
     regName[8] = "r8";  regName[9] = "r9"; regName[10] = "r10"; regName[11] = "r11";
     regName[12] = "r12"; regName[13] = "r13"; regName[14] = "r14"; regName[15] = "r15";
+    regName8[0] = "al";  regName8[1] = "cl";  regName8[2] = "dl";  regName8[3] = "bl";
+    regName8[4] = "spl"; regName8[5] = "bpl"; regName8[6] = "sil"; regName8[7] = "dil";
+    regName8[8] = "r8b"; regName8[9] = "r9b"; regName8[10] = "r10b"; regName8[11] = "r11b";
+    regName8[12] = "r12b"; regName8[13] = "r13b"; regName8[14] = "r14b"; regName8[15] = "r15b";
+    regName32[0] = "eax"; regName32[1] = "ecx"; regName32[2] = "edx"; regName32[3] = "ebx";
+    regName32[4] = "esp"; regName32[5] = "ebp"; regName32[6] = "esi"; regName32[7] = "edi";
+    regName32[8] = "r8d"; regName32[9] = "r9d"; regName32[10] = "r10d"; regName32[11] = "r11d";
+    regName32[12] = "r12d"; regName32[13] = "r13d"; regName32[14] = "r14d"; regName32[15] = "r15d";
     argRegs[0] = RDI; argRegs[1] = RSI; argRegs[2] = RDX;     // rdi rsi rdx rcx r8 r9
     argRegs[3] = RCX; argRegs[4] = R8;  argRegs[5] = R9;
+    calleeRegs[0] = RBX; calleeRegs[1] = R12; calleeRegs[2] = R13;
     addSym("if", sKw, 0, kIf);         addSym("else", sKw, 0, kElse);
     addSym("while", sKw, 0, kWhile);   addSym("for", sKw, 0, kFor);
     addSym("return", sKw, 0, kReturn); addSym("break", sKw, 0, kBreak);
@@ -280,11 +291,23 @@ void emitOp(int op, long a, long b, long c) {
     else if (op == iSext) { signExt(a); }
     else if (op == iLabel) { printf("L%ld:\n", a); }
     else if (op == iJump) { printf("\tjmp L%ld\n", a); }
-    else if (op == iJz) { ins("test rax,rax"); printf("\tje L%ld\n", a); }
-    else if (op == iJnz) { ins("test rax,rax"); printf("\tjne L%ld\n", a); }
+    else if (op == iJz) { printf("\ttest %s,%s\n\tje L%ld\n", rn(b), rn(b), a); }
+    else if (op == iJnz) { printf("\ttest %s,%s\n\tjne L%ld\n", rn(b), rn(b), a); }
     else if (op == iCall) { emitCall(a, c); }
     else if (op == iRet) { ins("ret"); }
     else if (op == iParam) { printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b])); }
+    else if (op == iSaveReg) { printf("\tmov qword [rbp%ld],%s\n", b, rn(a)); }
+    else if (op == iRestoreReg) { printf("\tmov %s,qword [rbp%ld]\n", rn(a), b); }
+    else if (op == iIncReg) {
+        int t = c / 4, mode = c % 4;
+        if (mode == 2) { printf("\tpush %s\n", rn(a)); }
+        if (b == 1) { printf("\tinc %s\n", rn(a)); }
+        else if (b == -1) { printf("\tdec %s\n", rn(a)); }
+        else { printf("\tadd %s,%ld\n", rn(a), b); }
+        if (t == tChar) { printf("\tmovsx %s,%s\n", rn(a), regName8[a]); }
+        else if (t == tInt) { printf("\tmovsxd %s,%s\n", rn(a), regName32[a]); }
+        if (mode == 1) { printf("\tpush %s\n", rn(a)); }
+    }
     else if (op == iIncMem) {
         if (c == 2) { printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s)); }
         if (b == 1) { printf("\tinc %s [rax]\n", sizeName(s)); }
@@ -422,6 +445,11 @@ int optimizeFunction() {
                 irOp[j] = iNoop;
                 isOptimized = 1;
             }
+        } else if (irOp[i] == iMovAB && irA[i] == RAX && (irOp[n] == iJz || irOp[n] == iJnz) && irB[n] == RAX) {
+            printf("; movAB/jz -> test source register at %d\n", i);
+            irB[n] = irB[i];
+            irOp[i] = iNoop;
+            isOptimized = 1;
         } else if (irOp[i] == iPushLit && irOp[n] == iPopReg) {
             printf("; pushLit/popReg -> movALit at %d\n", i);
             irB[i] = irA[i];
@@ -443,6 +471,11 @@ int optimizeFunction() {
                 irOp[n] = iNoop;
                 isOptimized = 1;
             }
+        } else if (irOp[i] == iIncReg && irC[i] % 4 != 0 && irOp[n] == iDrop) {
+            printf("; dropping the value of iIncReg at %d\n", i);
+            irC[i] -= irC[i] % 4;
+            irOp[n] = iNoop;
+            isOptimized = 1;
         } else if (irOp[i] == iIncMem && (irC[i] == 1 || irC[i] == 2) && irOp[n] == iPushReg && irA[n] == (irC[i] == 2 ? RDX : RAX)) {
             j = nextOp(n + 1);
             if (j < irLen && irOp[j] == iDrop) {
@@ -473,6 +506,8 @@ void initIrNames() {
     irNames[iCall] = "iCall";                irNames[iRet] = "iRet";
     irNames[iParam] = "iParam";              irNames[iIncMem] = "iIncMem";
     irNames[iNoop] = "iNoop";                irNames[iSubRsp] = "iSubRsp";
+    irNames[iSaveReg] = "iSaveReg";          irNames[iRestoreReg] = "iRestoreReg";
+    irNames[iIncReg] = "iIncReg";
 }
 
 // Output IRs for analysis and debugging purposes
@@ -543,8 +578,28 @@ int prec(int t) {
     return 0;
 }
 
+// register parameters have no address: their values are read and written with push and pop.
+// char and int values are kept sign-extended, as iLoad does for memory.
+void pushRegVal(int r, int t) {
+    pushReg(r);
+    if (t == tChar || t == tInt) { emit(iSext, t, 0, 0); }
+}
+
+// pops the value on top into register r; the value stays on the stack
+void storeReg(int r, int t) {
+    if (t == tChar || t == tInt) { emit(iSext, t, 0, 0); }
+    emit(iPushTop, 0, 0, 0);
+    popReg(r);
+}
+
+void emitRet() {
+    for (int k = 0; k < nSaved; k++) { emit(iRestoreReg, calleeRegs[k], savedOff[k], 0); }
+    emit(iRet, 0, 0, 0);
+}
+
 void rv() {
-    if (lv) { emit(iLoad, ty, 0, 0); }
+    if (lv && lvReg) { pushRegVal(lvReg, ty); }
+    else if (lv) { emit(iLoad, ty, 0, 0); }
     lv = 0;
 }
 
@@ -601,7 +656,7 @@ void call(int id) {
 }
 
 void primary() {
-    int id, n, i;
+    int id, n, i, direct;
     if (tok == kNum) {
         emit(iPushLit, tokVal, 0, 0);
         ty = tInt; lv = 0;
@@ -621,6 +676,8 @@ void primary() {
         emit(iPushLit, n, 0, 0);
         ty = tLong; lv = 0;
     } else if (tok == kId) {
+        direct = addrOf;
+        addrOf = 0;
         id = lookup(tokName);
         next();
         if (tok == '(') call(id);
@@ -630,24 +687,38 @@ void primary() {
             ty = tInt; lv = 0;
         } else if (symKind[id] == sFunc) fatal("function used as a value");
         else {
-            if (symKind[id] == sLocal) emit(iAddrLocal, symVal[id], 0, 0);
-            else emit(iAddrGlobal, id, 0, 0);
+            if (direct && symParam[id] && tok != '[') {
+                dprintf(2, "mcc: line %d: cannot take the address of parameter %s\n", line, symName[id]);
+                exit(1);
+            }
             ty = symType[id];
-            if (symArr[id]) {                 // an array is its own address
-                ty += 8;
-                lv = 0;
-            } else lv = 1;
+            if (symReg[id]) {
+                lvReg = symReg[id];
+                lv = 1;
+            } else {
+                lvReg = 0;
+                if (symKind[id] == sLocal) emit(iAddrLocal, symVal[id], 0, 0);
+                else emit(iAddrGlobal, id, 0, 0);
+                if (symArr[id]) {                 // an array is its own address
+                    ty += 8;
+                    lv = 0;
+                } else lv = 1;
+            }
         }
     } else { fatal("syntax error"); }
 }
 
 // ++/-- on an lvalue; post=1 leaves the old value on the stack
 void incDec(int op, int post) {
-    int t = ty, d = 1;
+    int t = ty, d = 1, r = lvReg;
     if (!lv) { fatal("lvalue required"); }
     if (t >= 8) { d = sizeOf(t - 8); }
     if (op == kDec) d = -d;
-    emit(iIncMem, t, d, post ? 2 : 1);       // [addr] -> [old] or [new]
+    if (r) {
+        int k = t;
+        if (k < tChar || k > tLong) { k = tLong; }   // pointers are plain 64-bit values
+        emit(iIncReg, r, d, k * 4 + (post ? 2 : 1));
+    } else emit(iIncMem, t, d, post ? 2 : 1);       // [addr] -> [old] or [new]
     lv = 0;
     ty = t;
 }
@@ -667,6 +738,7 @@ void postfixOps() {
             expect(']');
             ty = t - 8;
             lv = 1;
+            lvReg = 0;
         } else if (tok == kInc || tok == kDec) {
             t = tok;
             next();
@@ -697,9 +769,12 @@ void unary() {
         if (ty < 8) fatal("dereference of non-pointer");
         ty -= 8;
         lv = 1;
+        lvReg = 0;
     } else if (tok == '&') {
         next();
+        addrOf = (tok == kId);
         unary();
+        addrOf = 0;
         if (!lv) { fatal("cannot take address"); }
         lv = 0;
         ty += 8;
@@ -776,7 +851,7 @@ void binary(int minPrec) {
 }
 
 void assign() {
-    int op, t, l1, l2, rt;
+    int op, t, l1, l2, rt, r;
     binary(1);
     if (tok == '?') {
         next();
@@ -796,19 +871,24 @@ void assign() {
         op = tok;
         if (!lv) fatal("lvalue required");
         t = ty;
+        r = lvReg;
         next();
         if (op == '=') {
             assign();
             rv();
         } else {
-            emit(iPushTop, 0, 0, 0);
-            emit(iLoad, t, 0, 0);            // [addr old]
+            if (r) { pushRegVal(r, t); }
+            else {
+                emit(iPushTop, 0, 0, 0);
+                emit(iLoad, t, 0, 0);            // [addr old]
+            }
             assign();
             rv();
             rt = ty;
             arithOp(op == kAddEq ? '+' : '-', t, rt);
         }
-        emit(iStore, t, 0, 0);
+        if (r) { storeReg(r, t); }
+        else { emit(iStore, t, 0, 0); }
         lv = 0;
         ty = t;
     }
@@ -948,7 +1028,7 @@ void stmt() {
             rv();
         } else { emit(iPushLit, 0, 0, 0); }
         expect(';');
-        emit(iRet, 0, 0, 0);
+        emitRet();
     } else if (tok == kBreak || tok == kContinue) {
         l1 = tok == kBreak ? brkLbl : contLbl;
         if (l1 == 0) { fatal("break/continue outside a loop"); }
@@ -995,9 +1075,13 @@ void funcDecl(char *nm, int rt) {
         t = stars(baseType());
         if (tok == kId) { pid = addSym(tokName, sLocal, t, 0); next(); }
         else { pid = addSym("", sLocal, t, 0); }
+        symParam[pid] = 1;
         if (tok == '[') { next(); expect(']'); symType[pid] += 8; }
-        locOff += 8;
-        symVal[pid] = -locOff;
+        if (n < REG_PARAMS_MAX) { symReg[pid] = calleeRegs[n]; }
+        else {
+            locOff += 8;
+            symVal[pid] = -locOff;
+        }
         n++;
         if (tok == ',') { next(); }
     }
@@ -1014,10 +1098,19 @@ void funcDecl(char *nm, int rt) {
     emitIR(iMovAB, RBP, RSP, 0);
     frame = irLen;
     emitIR(iSubRsp, 0, 0, 0);             // frame size is patched in below, once locals are known
-    for (i = 0; i < n; i++) { emit(iParam, symVal[save + i], i, 0); }
+    nSaved = n < REG_PARAMS_MAX ? n : REG_PARAMS_MAX;
+    for (i = 0; i < nSaved; i++) {        // the callee-saved registers used for parameters
+        locOff += 8;
+        savedOff[i] = -locOff;
+        emit(iSaveReg, calleeRegs[i], savedOff[i], 0);
+    }
+    for (i = 0; i < n; i++) {
+        if (symReg[save + i]) { emit(iMovAB, symReg[save + i], argRegs[i], 0); }
+        else { emit(iParam, symVal[save + i], i, 0); }
+    }
     compound();
     emit(iPushLit, 0, 0, 0);               // falling off the end returns 0
-    emit(iRet, 0, 0, 0);
+    emitRet();
     irA[frame] = (locOff + 15) & ~15;
     while (optimizeFunction() > 0) {}
     emitFunction(id);

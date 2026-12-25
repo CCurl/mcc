@@ -35,7 +35,7 @@ enum { tChar = 1, tInt, tLong, tVoid };
 // ---- capacities of the global arrays ----
 enum {
     INC_DEPTH_MAX = 8, TOK_NAME_MAX = 64, STR_BUF_MAX = 4096,
-    POOL_MAX = 131072, SYM_MAX = 2000, ARG_REGS_MAX = 6, REG_NAMES_MAX = 16,
+    POOL_MAX = 131072, SYM_MAX = 2000, ARG_REGS_MAX = 6, REG_PARAMS_MAX = 3, REG_NAMES_MAX = 16,
     IR_MAX = 65536, IR_NAMES_MAX = 64, STR_POOL_MAX = 262144
 };
 
@@ -54,17 +54,26 @@ int symKind[SYM_MAX];
 int symType[SYM_MAX];
 int symVal[SYM_MAX];    // enum value, local offset, global size in bytes
 int symArr[SYM_MAX];
+int symParam[SYM_MAX];  // 1 for function parameters
+int symReg[SYM_MAX];    // callee-saved register holding a parameter; 0 if it lives in the frame
 int nsym;
 
 // ---- parser state ----
 int ty;        // type of the last expression
+int addrOf;    // 1 while parsing an operand of '&' that starts with an identifier
 int lv;        // 1 if the last expression is an lvalue: the IR stack holds its address, not its value
+int lvReg;     // if lv is set and this is nonzero, the lvalue is a register parameter and has no address
 int labelCnt;
 int locOff;    // bytes of locals allocated in the current function
 int brkLbl;
 int contLbl;
+int nSaved;             // callee-saved registers the current function saves in its frame
+int savedOff[REG_PARAMS_MAX];  // their frame offsets
 int argRegs[ARG_REGS_MAX];
+int calleeRegs[REG_PARAMS_MAX];  // registers holding the first REG_PARAMS_MAX parameters
 char *regName[REG_NAMES_MAX];
+char *regName8[REG_NAMES_MAX];
+char *regName32[REG_NAMES_MAX];
 
 // ---- intermediate representation ----
 // The parser emits IR for one function at a time; emitFunction turns it into FASM once the body is
@@ -101,6 +110,10 @@ enum {
                   // 1 pushes the new value, 2 pushes the old value
     iNoop,        // no operation
     iSubRsp,      // subtract a from rsp (frame setup, lowered IR only)
+    iSaveReg,     // store register a at rbp+b
+    iRestoreReg,  // load register a from rbp+b
+    iIncReg,      // add delta b to register a; c = type*4 + mode, where type is sign-extended to
+                  // (char and int only) and mode is 0 pushes nothing, 1 pushes the new value, 2 the old
 };
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15
