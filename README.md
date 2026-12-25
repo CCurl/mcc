@@ -38,9 +38,9 @@ Bootstrap stages:
 
 `make test` runs:
 
-1. the unit tests in `test.c` (about 350 checks: literals, operators, constant expressions,
-   comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions
-   and globals). The test program is built by `mcc` itself. It also compiles and passes with gcc
+1. the unit tests in `test.c` (about 380 checks: literals, operators, constant expressions,
+   comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions,
+   register parameters, globals, and the increment and compare-and-branch optimizations). The test program is built by `mcc` itself. It also compiles and passes with gcc
    (`gcc -w -o t test.c`), which is how the expected values were validated;
 2. a check that a trivial program assembles to under 1000 bytes, i.e. that unused runtime
    functions are dropped;
@@ -230,7 +230,10 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iPushTop`,
   `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
   `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
-  pops, as one `inc`/`dec`/`add` on memory. Operators follow
+  pops, as one `inc`/`dec`/`add` on memory. Some ops exist only after lowering, created by the
+  optimiser: `iIncReg`, `iIncLocal`, `iIncGlobal`, `iLoadGlobal` and `iJcc` (a compare and a
+  conditional jump, with no 0/1 value). The frame ops `iSubRsp`, `iSaveReg` and `iRestoreReg`
+  set up and restore the callee-saved parameter registers. Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
@@ -241,13 +244,19 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
   - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
   - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
-  - `iAddrLocal` followed by `iLoad` and the `iPushReg RAX` that `iLoad` pushes become `iPushLocal`
-    and that push, so the value is loaded straight from the local (no `lea`).
   - `iPushReg R`, then `iMovALit R2,v` (a different register), then `iPopReg R` cancel the push and pop,
     since the `iMovALit` does not touch `R` or the stack.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
-  - `iIncMem` whose pushed value (the `iPushReg` after it) is dropped by `iDrop` becomes `iIncMem` with
-    mode 0, so a `++`/`--` statement pushes nothing. The push and the drop are both `iNoop`ed.
+  - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register
+    directly (`test rbx,rbx`), with the move removed.
+  - `iAddrLocal` followed by `iLoad` becomes `iPushLocal`, so the value is loaded straight from the
+    local (no `lea`). `iAddrGlobal` followed by `iLoad` becomes `iLoadGlobal`, which does the same for
+    a global.
+  - `iAddrLocal` or `iAddrGlobal` followed by `iIncMem` becomes `iIncLocal` or `iIncGlobal`, which
+    does `++`/`--` directly on the variable. A pushed result that is dropped is removed first.
+  - `iIncReg` or `iIncMem` followed by `iDrop` becomes a `++`/`--` that pushes nothing.
+  - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes
+    one `iJcc`, which emits `cmp` and a conditional jump. The 0/1 result is never built.
 
   Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
   giving the rule and the IR index (for example `; push/pop -> noop at 12`). These comments are
@@ -260,12 +269,14 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   `rax`, `rcx` and `rdx`). Every push and pop is therefore its own IR entry. The prologue
   (`push rbp; mov rbp,rsp; sub rsp,N`) and the return (`mov rsp,rbp; pop rbp; ret`) are explicit too.
 - **Backend.** Scratch registers are `rax`, `rcx` and `rdx`, so the generated code pushes and pops
-  intermediate values on the machine stack. There is no register allocation.
+  intermediate values on the machine stack. There is no register allocation. The first three
+  parameters of each function live in the callee-saved registers `rbx`, `r12` and `r13`. The
+  prologue saves them in the frame and the return restores them. Parameters 4 to 6 stay in memory.
 - **Types** are small integers: base type 1..4 (`char`, `int`, `long`, `void`) plus 8 per level of
   pointer.
 - **Calls** follow the System V convention (up to 6 register arguments). Arguments are pushed in
-  order, then popped into registers by `emit` before `iCall`. `rsp` is aligned to 16 around each call by saving
-  it on the re-aligned stack (`emit` pushes `rsp` and then a copy of it, `iPushTop`).
+  order, then popped into registers by `emit` before `iCall`. The stack is not re-aligned around calls,
+  because the runtime uses no libc and no SSE instructions that need 16-byte alignment.
 - **Symbols** (keywords, enum constants, globals, functions, then locals) share one table, which is
   popped back at the end of each scope.
 - **Strings.** Each function has its own string pool. The bytes are emitted with `postpone` inside
