@@ -245,6 +245,15 @@ char *jccName(int op, int onTrue) {              // condition suffix for jcc; th
     return onTrue ? "ne" : "e";
 }
 
+int invertCmp(int op) {                          // the comparison that holds when op does not
+    if (op == '<') { return kGe; }
+    if (op == '>') { return kLe; }
+    if (op == kLe) { return '>'; }
+    if (op == kGe) { return '<'; }
+    if (op == kEq) { return kNe; }
+    return kEq;
+}
+
 void signExt(int t) {                            // sign-extend rax from type t (only char and int need it)
     if (t == tChar) { ins("movsx rax,al"); }
     else if (t == tInt) { ins("movsxd rax,eax"); }
@@ -299,6 +308,7 @@ void emitOp(int op, long a, long b, long c) {
         if (mode == 1) { printf("\t%s rax,%s [_%s]\n", loadOp(gs), sizeName(gs), symName[a]); }
     }
     else if (op == iJcc) { printf("\tcmp rax,rcx\n\tj%s L%ld\n", jccName(b, c), a); }
+    else if (op == iJccLit) { printf("\tcmp rax,%ld\n\tj%s L%ld\n", b, jccName(c, 1), a); }
     else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
     else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
     else if (op == iBin) { emitBin(a); }
@@ -440,13 +450,23 @@ int nextOp(int n) {
     return n;
 }
 
+// true if op n only writes register other than r (or a frame slot), so a push of r can move past it
+int leavesReg(int n, int r) {
+    return (irOp[n] == iMovALit || irOp[n] == iSaveReg || irOp[n] == iRestoreReg) && irA[n] != r;
+}
+
 // IR-to-IR optimizations; runs on one function's IR before it is emitted
 int optimizeFunction() {
     int isOptimized = 0, i = 0, n = 0, j;
     while (i < irLen) {
         n = nextOp(i + 1);
         if (n >= irLen) { i++; continue; }
-        else if ((irOp[i] == iPushReg) && (irOp[n] == iPopReg)) {
+        if ((irOp[i] == iRet || irOp[i] == iJump) && irOp[n] != iLabel) {
+            // nothing can reach the code after an unconditional exit up to the next label
+            printf("; unreachable code after %d ->noop\n", i);
+            for (j = n; j < irLen && irOp[j] != iLabel; j++) { irOp[j] = iNoop; }
+            isOptimized = 1;
+        } else if ((irOp[i] == iPushReg) && (irOp[n] == iPopReg)) {
             if (irA[i] == irA[n]) {
                 printf("; push/pop ->noop at %d\n", i);
                 irOp[i] = iNoop;
@@ -459,10 +479,11 @@ int optimizeFunction() {
                 irOp[n] = iNoop;
             }
             isOptimized = 1;
-        } else if (irOp[i] == iPushReg && irOp[n] == iMovALit && irA[n] != irA[i]) {
-            j = nextOp(n + 1);
+        } else if (irOp[i] == iPushReg && leavesReg(n, irA[i])) {
+            j = n;
+            while (j < irLen && leavesReg(j, irA[i])) { j = nextOp(j + 1); }
             if (j < irLen && irOp[j] == iPopReg && irA[j] == irA[i]) {
-                printf("; push/pop around movALit ->noop at %d\n", i);
+                printf("; push/pop around moves and saves ->noop at %d\n", i);
                 irOp[i] = iNoop;
                 irOp[j] = iNoop;
                 isOptimized = 1;
@@ -536,6 +557,15 @@ int optimizeFunction() {
             irOp[i] = iJcc;
             irOp[n] = iNoop;
             isOptimized = 1;
+        } else if (irOp[i] == iMovALit && irA[i] == RCX && irOp[n] == iJcc && isBTWi(irB[i], -INT32_MAX, INT32_MAX)) {
+            // cmp rax,imm replaces mov rcx,imm + cmp rax,rcx; the operator is read before irB is overwritten
+            printf("; movALit rcx/jcc -> jccLit at %d\n", i);
+            int cmpOp = irB[n];
+            irB[n] = irB[i];
+            irC[n] = irC[n] ? cmpOp : invertCmp(cmpOp);
+            irOp[n] = iJccLit;
+            irOp[i] = iNoop;
+            isOptimized = 1;
         } else if (irOp[i] == iIncReg && irC[i] % 4 != 0 && irOp[n] == iDrop) {
             printf("; dropping the value of iIncReg at %d\n", i);
             irC[i] -= irC[i] % 4;
@@ -574,7 +604,7 @@ void initIrNames() {
     irNames[iSaveReg] = "iSaveReg";          irNames[iRestoreReg] = "iRestoreReg";
     irNames[iIncReg] = "iIncReg";            irNames[iIncLocal] = "iIncLocal";
     irNames[iLoadGlobal] = "iLoadGlobal";    irNames[iIncGlobal] = "iIncGlobal";
-    irNames[iJcc] = "iJcc";
+    irNames[iJcc] = "iJcc";                  irNames[iJccLit] = "iJccLit";
 }
 
 // Output IRs for analysis and debugging purposes

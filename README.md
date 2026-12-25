@@ -231,8 +231,8 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
   `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
   pops, as one `inc`/`dec`/`add` on memory. Some ops exist only after lowering, created by the
-  optimiser: `iIncReg`, `iIncLocal`, `iIncGlobal`, `iLoadGlobal` and `iJcc` (a compare and a
-  conditional jump, with no 0/1 value). The frame ops `iSubRsp`, `iSaveReg` and `iRestoreReg`
+  optimiser: `iIncReg`, `iIncLocal`, `iIncGlobal`, `iLoadGlobal`, `iJcc` (a compare and a
+  conditional jump, with no 0/1 value) and `iJccLit` (the same with a literal, `cmp rax,imm`). The frame ops `iSubRsp`, `iSaveReg` and `iRestoreReg`
   set up and restore the callee-saved parameter registers. Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
@@ -244,8 +244,9 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
   - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
   - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
-  - `iPushReg R`, then `iMovALit R2,v` (a different register), then `iPopReg R` cancel the push and pop,
-    since the `iMovALit` does not touch `R` or the stack.
+  - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other than `R`,
+    then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
+  - Code after an `iRet` or `iJump` is unreachable up to the next `iLabel`, so it becomes `iNoop`.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
   - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register
     directly (`test rbx,rbx`), with the move removed.
@@ -257,6 +258,8 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   - `iIncReg` or `iIncMem` followed by `iDrop` becomes a `++`/`--` that pushes nothing.
   - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes
     one `iJcc`, which emits `cmp` and a conditional jump. The 0/1 result is never built.
+  - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the
+    jump. This applies when the literal fits in a signed 32-bit immediate.
 
   Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
   giving the rule and the IR index (for example `; push/pop -> noop at 12`). These comments are

@@ -118,6 +118,7 @@ enum {
     iLoadGlobal,  // like iPushLocal, but for the global with symbol a (lowered IR only)
     iIncGlobal,   // like iIncLocal, but for the global with symbol a (lowered IR only)
     iJcc,         // compare rax with rcx using cmp op b; jump to label a when the result is c (lowered IR only)
+    iJccLit,      // compare rax with literal b; jump to label a when rax <op> b holds, op is c (lowered IR only)
 };
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15
