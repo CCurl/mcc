@@ -646,17 +646,6 @@ int stars(int t) {
 
 int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no loop"
 
-// A goto label is an identifier followed by ':' at the start of a statement. The lexer has only one
-// token of lookahead, so this peeks at the raw source after the identifier.
-// Blanks, newlines and // comments are skipped; #include between the label and ':' is not handled.
-int labelAhead() {
-    char *p = src;
-    while (1) {
-        if (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') { p++; }
-        else if (*p == '/' && p[1] == '/') { while (*p && *p != '\n') { p++; } }
-        else { return *p == ':'; }
-    }
-}
 
 // Returns the IR label for a goto label, creating it on first use, since a goto can precede its label.
 int labelFor(char *name, int define) {
@@ -1155,7 +1144,7 @@ void stmt() {
         emit(iJump, labelFor(tokName, 0), 0, 0);
         next();
         expect(';');
-    } else if (tok == kId && labelAhead()) {
+    } else if ((tok == kId) && (*src == ':')) {
         emit(iLabel, labelFor(tokName, 1), 0, 0);
         next();
         expect(':');
