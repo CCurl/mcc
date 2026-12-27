@@ -728,7 +728,7 @@ void call(int id) {
     rt = symType[id];
     next();
     while (tok != ')') {
-        assign();
+        expr();
         rv();
         n++;
         if (tok == ',') { next(); }
@@ -766,12 +766,12 @@ void primary() {
         addrOf = 0;
         id = lookup(tokName);
         next();
-        if (tok == '(') call(id);
-        else if (id < 0) fatal("undefined identifier");
+        if (tok == '(') { call(id); }
+        else if (id < 0) { fatal("undefined identifier"); }
         else if (symKind[id] == sEnum) {
             emit(iPushLit, symVal[id], 0, 0);
             ty = tInt; lv = 0;
-        } else if (symKind[id] == sFunc) fatal("function used as a value");
+        } else if (symKind[id] == sFunc) { fatal("function used as a value"); }
         else {
             if (direct && symParam[id] && tok != '[') {
                 dprintf(2, "mcc: line %d: cannot take the address of parameter %s\n", line, symName[id]);
@@ -788,7 +788,7 @@ void primary() {
                 if (symArr[id]) {                 // an array is its own address
                     ty += 8;
                     lv = 0;
-                } else lv = 1;
+                } else { lv = 1; }
             }
         }
     } else { fatal("syntax error"); }
@@ -931,7 +931,7 @@ void binary(int minPrec) {
     }
 }
 
-void assign() {
+void expr() {
     int op, t, l1, l2, rt, r;
     binary(1);
     if (tok == '?') {
@@ -940,22 +940,22 @@ void assign() {
         l1 = newLbl();
         l2 = newLbl();
         emit(iJz, l1, 0, 0);
-        assign();
+        expr();
         rv();
         emit(iJump, l2, 0, 0);
         emit(iLabel, l1, 0, 0);
         expect(':');
-        assign();
+        expr();
         rv();
         emit(iLabel, l2, 0, 0);
     } else if (tok == '=' || tok == kAddEq || tok == kSubEq) {
         op = tok;
-        if (!lv) fatal("lvalue required");
+        if (!lv) { fatal("lvalue required"); }
         t = ty;
         r = lvReg;
         next();
         if (op == '=') {
-            assign();
+            expr();
             rv();
         } else {
             if (r) { pushRegVal(r, t); }
@@ -963,7 +963,7 @@ void assign() {
                 emit(iPushTop, 0, 0, 0);
                 emit(iLoad, t, 0, 0);            // [addr old]
             }
-            assign();
+            expr();
             rv();
             rt = ty;
             arithOp(op == kAddEq ? '+' : '-', t, rt);
@@ -974,8 +974,6 @@ void assign() {
         ty = t;
     }
 }
-
-void expr() { assign(); }
 
 // ---------------------------------------------------------------- statements
 void condJump(int target) {
@@ -1022,7 +1020,7 @@ void localDecl() {
             if (symArr[id]) { fatal("array initialiser not supported"); }
             next();
             emit(iAddrLocal, symVal[id], 0, 0);
-            assign();
+            expr();
             rv();
             emit(iStore, t, 0, 0);
             emit(iDrop, 0, 0, 0);
@@ -1073,7 +1071,7 @@ void stmt() {
             brkLbl = l2; contLbl = l1;
             stmt();
             emit(iJump, l1, 0, 0);
-        } else {
+        } else { // for loop
             // layout: init; l1: cond; jz l2; jmp l4; l3: step; jmp l1; l4: body; jmp l3; l2:
             next();
             expect('(');
