@@ -106,19 +106,19 @@ enum {
                   // c is the return type; push the result
     iRet,         // pop; return it
     iParam,       // store argument register b into the parameter at rbp+a
-    iIncMem,      // pop an address; add delta b to the value of type a stored there; c: 0 pushes nothing,
-                  // 1 pushes the new value, 2 pushes the old value
-    iNoop,        // no operation
-    iSubRsp,      // subtract a from rsp (frame setup, lowered IR only)
+    iIncMem,      // pop an address; add delta b to the value of type a stored there;
+                  // c: 0 pushes nothing, 1 pushes the new value, 2 pushes the old value
+    iSubRsp,      // subtract a from rsp (frame setup)
     iSaveReg,     // store register a at rbp+b
     iRestoreReg,  // load register a from rbp+b
     iIncReg,      // add delta b to register a; c = type*4 + mode, where type is sign-extended to
                   // (char and int only) and mode is 0 pushes nothing, 1 pushes the new value, 2 the old
-    iIncLocal,    // like iIncMem, but on the local at rbp+a; b is the delta and c = type*4 + mode (lowered IR only)
-    iLoadGlobal,  // like iPushLocal, but for the global with symbol a (lowered IR only)
-    iIncGlobal,   // like iIncLocal, but for the global with symbol a (lowered IR only)
-    iJcc,         // compare rax with rcx using cmp op b; jump to label a when the result is c (lowered IR only)
-    iJccLit,      // compare rax with literal b; jump to label a when rax <op> b holds, op is c (lowered IR only)
+    iIncLocal,    // like iIncMem, but on the local at rbp+a; b is the delta and c = type*4 + mode (optimizer)
+    iLoadGlobal,  // like iPushLocal, but for the global with symbol a (optimizer)
+    iIncGlobal,   // like iIncLocal, but for the global with symbol a (optimizer)
+    iJcc,         // compare rax with rcx using cmp op b; jump to label a when the result is c (optimizer)
+    iJccLit,      // compare rax with literal b; jump to label a when rax <op> b holds, op is c (optimizer)
+    iNoop,        // no operation
 };
 enum {
     RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, R15

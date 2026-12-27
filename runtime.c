@@ -1,6 +1,7 @@
 // runtime.c - the runtime library for programs compiled by mcc (Linux x86-64, no libc).
-// A program gets it with #include "runtime.c". mcc.c includes it too, so under gcc the
-// runtime's functions are used in place of libc's.
+// A program gets it with #include "runtime.c". mcc.c includes it too.
+// When the gcc build includes this file, since __MCC__ is not defined, gcc's libc is used.
+// The mcc compiler ignores #ifdef, so all code is included regardless of __MCC__.
 
 // Linux constants under their standard names. Flag and mode values are hex because mcc has no octal
 // literals (S_IRUSR is 0x100, which is octal 0400; O_CREAT is 0x40, which is octal 0100; and so on).

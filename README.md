@@ -99,7 +99,8 @@ Other behaviours to know about:
   undeclared function is an error. Declaring a function and never defining it is only reported by
   fasm when something calls it.
 - Limits: 2000 symbols and 131072 bytes of symbol names, 4095 characters per string literal.
-  There is no limit on code size or globals beyond what fasm itself accepts.
+  Each function may have at most 65536 IR ops (`IR_MAX`); the string pool, the argument count and
+  the number of symbols are also capped, and exceeding a limit is a compile error.
 - Locals are never reused between scopes, and the frame is sized for all of them.
 
 ## Grammar
@@ -219,57 +220,53 @@ Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `strlen`,
   loses its buffered output.
 - Runtime names (`putCh`, `outBuf`, ...) are visible to your program, so don't reuse them.
 
-## How it works
+## How mcc works
 
 - **Three stages, no AST.** The parser turns each function into a list of IR instructions
   (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass performs some simple
-  optimizations on the IR. The third pass walks that list and prints FASM.
+  optimizations on the IR. The third pass walks the IR list and emits FASM code.
   The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
   the parser.
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
   are `iPushLit`, `iAddrLocal`, `iAddrGlobal`, `iAddrStr`, `iPushLocal`, `iLoad`, `iStore`, `iPushTop`,
   `iSwap`, `iDrop`, `iBin`, `iNeg`, `iNot`, `iSext`, `iLabel`, `iJump`, `iJz`, `iJnz`,
-  `iCall`, `iRet`, `iParam`, `iIncMem` and `iNoop`. `iIncMem` does `++`/`--` on the address it
-  pops, as one `inc`/`dec`/`add` on memory. Some ops exist only after lowering, created by the
-  optimiser: `iIncReg`, `iIncLocal`, `iIncGlobal`, `iLoadGlobal`, `iJcc` (a compare and a
-  conditional jump, with no 0/1 value) and `iJccLit` (the same with a literal, `cmp rax,imm`). The frame ops `iSubRsp`, `iSaveReg` and `iRestoreReg`
-  set up and restore the callee-saved parameter registers. Operators follow
+  `iCall`, `iRet`, `iParam`, `iIncMem`, `iIncReg`, `iSubRsp`, `iSaveReg`, `iRestoreReg` and `iNoop`.
+  `iIncMem` does `++`/`--` on the address it pops, as one `inc`/`dec`/`add` on memory. `iIncReg` does
+  the same on a register parameter. The parser emits `iSubRsp`, `iSaveReg` and `iRestoreReg` for the
+  frame, which set up and restore the callee-saved parameter registers. The optimiser creates
+  `iIncLocal`, `iIncGlobal`, `iLoadGlobal`, `iJcc` (a compare and a conditional jump, with no 0/1
+  value) and `iJccLit` (the same with a literal, `cmp rax,imm`); these are marked `(optimizer)` in
+  [mcc.h](/home/chris/code/mcc/mcc.h). Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
   `rv()` emits `iLoad` to turn an address into a value. Assignment and compound assignment use
-  `iPushTop` and `iSwap` to keep the address for the store. `++`/`--` use `iIncMem` instead.
+  `iPushTop` and `iSwap` to keep the address for the store. `++`/`--` on a memory lvalue use `iIncMem`; on a register parameter they use `iIncReg`.
 - **Optimiser.** `optimizeFunction` runs over one function's IR before it is emitted. It makes
   these peephole rewrites on adjacent instructions:
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
   - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
   - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
-  - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other than `R`,
-    then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
+  - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other than `R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
   - Code after an `iRet` or `iJump` is unreachable up to the next `iLabel`, so it becomes `iNoop`.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
-  - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register
-    directly (`test rbx,rbx`), with the move removed.
+  - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register directly (`test rbx,rbx`), with the move removed.
   - `iAddrLocal` followed by `iLoad` becomes `iPushLocal`, so the value is loaded straight from the
-    local (no `lea`). `iAddrGlobal` followed by `iLoad` becomes `iLoadGlobal`, which does the same for
-    a global.
+    local (no `lea`). `iAddrGlobal` followed by `iLoad` becomes `iLoadGlobal`, which does the same for a global.
   - `iAddrLocal` or `iAddrGlobal` followed by `iIncMem` becomes `iIncLocal` or `iIncGlobal`, which
     does `++`/`--` directly on the variable. A pushed result that is dropped is removed first.
-  - `iIncReg` or `iIncMem` followed by `iDrop` becomes a `++`/`--` that pushes nothing.
-  - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes
-    one `iJcc`, which emits `cmp` and a conditional jump. The 0/1 result is never built.
-  - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the
-    jump. This applies when the literal fits in a signed 32-bit immediate.
-
-  Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
-  giving the rule and the IR index (for example `; push/pop -> noop at 12`). These comments are
+  - `iIncReg` followed by `iDrop` becomes a `++`/`--` that pushes nothing.
+  - `iIncMem` followed by `iPushReg` of the result (`rax`, or `rdx` for the old value) and then `iDrop` becomes an `iIncMem` that pushes nothing.
+  - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes one `iJcc`, which emits `cmp` and a conditional jump. The 0/1 result is never built.
+  - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the jump. This applies when the literal is in the range -2147483647..2147483647.
+  - Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
+  giving the rule and the IR index (for example `; push/pop ->noop at 12`). These comments are
   temporary and will be removed later.
 - **Constant folding.** `binary` in the parser folds `a <op> b` when both operands are a single
   `iPushLit` and the result fits in an int and the operation cannot trap (no division by zero, shift
   counts 0..30). It emits one `iPushLit` in place of the operands and the `iBin`.
 - **Register-level IR.** The parser calls `emit`, which expands each op into register-level entries
-  (`iPushReg`, `iPopReg`, `iMovALit`, `iMovAB`, `iSubRsp`, `iPushTop` and the other ops that work on
-  `rax`, `rcx` and `rdx`). Every push and pop is therefore its own IR entry. The prologue
+  (`iPushReg`, `iPopReg`, `iMovALit`, `iMovAB` and the other ops that work on `rax`, `rcx` and `rdx`). Every push and pop is therefore its own IR entry. The prologue
   (`push rbp; mov rbp,rsp; sub rsp,N`) and the return (`mov rsp,rbp; pop rbp; ret`) are explicit too.
 - **Backend.** Scratch registers are `rax`, `rcx` and `rdx`, so the generated code pushes and pops
   intermediate values on the machine stack. There is no register allocation. The first three

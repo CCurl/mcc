@@ -205,13 +205,13 @@ void next() {
 // rdx are scratch registers, so values are never kept in them between ops.
 // ---- begin intermediate representation ----
 
+void setIR(int ir, int op, long a, long b, long c) {
+    irOp[ir] = op; irA[ir] = a; irB[ir] = b; irC[ir] = c;
+}
+
 void emitIR(int op, long a, long b, long c) {
     if (irLen >= IR_MAX) { fatal("function too large"); }
-    irOp[irLen] = op;
-    irA[irLen] = a;
-    irB[irLen] = b;
-    irC[irLen] = c;
-    irLen++;
+    setIR(irLen++, op, a, b, c);
 }
 
 void ins(char *s) { printf("\t%s\n", s); }
@@ -473,9 +473,7 @@ int optimizeFunction() {
                 irOp[n] = iNoop;
             } else {
                 printf("; push/pop ->mov at %d\n", i);
-                irB[i] = irA[i];
-                irA[i] = irA[n];
-                irOp[i] = iMovAB;
+                setIR(i, iMovAB, irA[n], irA[i], irC[i]);
                 irOp[n] = iNoop;
             }
             isOptimized = 1;
@@ -495,9 +493,7 @@ int optimizeFunction() {
             isOptimized = 1;
         } else if (irOp[i] == iPushLit && irOp[n] == iPopReg) {
             printf("; pushLit/popReg -> movALit at %d\n", i);
-            irB[i] = irA[i];
-            irA[i] = irA[n];
-            irOp[i] = iMovALit;
+            setIR(i, iMovALit, irA[n], irA[i], irC[i]);
             irOp[n] = iNoop;
             isOptimized = 1;
         } else if ((irOp[i] == iPushReg || irOp[i] == iPushLit) && irOp[n] == iDrop) {
@@ -522,9 +518,7 @@ int optimizeFunction() {
                 irOp[k] = iNoop;
             }
             printf("; addrLocal/incMem -> incLocal at %d\n", i);
-            irB[i] = irB[n];
-            irC[i] = irA[n] * 4 + irC[n];
-            irOp[i] = iIncLocal;
+            setIR(i, iIncLocal, irA[i], irB[n], irA[n] * 4 + irC[n]);
             irOp[n] = iNoop;
             isOptimized = 1;
         } else if (irOp[i] == iAddrGlobal && irOp[n] == iLoad) {
@@ -543,18 +537,13 @@ int optimizeFunction() {
                 irOp[k] = iNoop;
             }
             printf("; addrGlobal/incMem -> incGlobal at %d\n", i);
-            irB[i] = irB[n];
-            irC[i] = irA[n] * 4 + irC[n];
-            irOp[i] = iIncGlobal;
+            setIR(i, iIncGlobal, irA[i], irB[n], irA[n] * 4 + irC[n]);
             irOp[n] = iNoop;
             isOptimized = 1;
         } else if (irOp[i] == iBin && (irA[i] == '<' || irA[i] == '>' || irA[i] == kLe || irA[i] == kGe || irA[i] == kEq || irA[i] == kNe) && (irOp[n] == iJz || irOp[n] == iJnz) && irB[n] == RAX) {
             // the flags from cmp go straight to the jump; the 0/1 result is not needed
             printf("; compare/jump -> jcc at %d\n", i);
-            irB[i] = irA[i];
-            irA[i] = irA[n];
-            irC[i] = irOp[n] == iJnz;
-            irOp[i] = iJcc;
+            setIR(i, iJcc, irA[n], irA[i], irOp[n] == iJnz);
             irOp[n] = iNoop;
             isOptimized = 1;
         } else if (irOp[i] == iMovALit && irA[i] == RCX && irOp[n] == iJcc && isBTWi(irB[i], -INT32_MAX, INT32_MAX)) {
@@ -844,25 +833,21 @@ void postfixOps() {
     }
 }
 
+void nextUnary(int doRv) { next(); unary(); if (doRv) rv(); }
+
 void unary() {
     int t;
     if (tok == '-' || tok == '~') {
         t = tok;
-        next();
-        unary();
-        rv();
+        nextUnary(1);
         emit(t == '-' ? iNeg : iNot, 0, 0, 0);
     } else if (tok == '!') {
-        next();
-        unary();
-        rv();
+        nextUnary(1);
         emit(iPushLit, 0, 0, 0);
         emit(iBin, kEq, 0, 0);
         ty = tInt;
     } else if (tok == '*') {
-        next();
-        unary();
-        rv();
+        nextUnary(1);
         if (ty < 8) fatal("dereference of non-pointer");
         ty -= 8;
         lv = 1;
@@ -877,8 +862,7 @@ void unary() {
         ty += 8;
     } else if (tok == kInc || tok == kDec) {
         t = tok;
-        next();
-        unary();
+        nextUnary(0);
         incDec(t, 0);
     } else if (tok == '(') {
         next();
@@ -1247,8 +1231,9 @@ void compileFile(char *path) {
     while (tok != kEof) { topLevel(); }
 }
 
-// syscall(n, a, b, c) is the only code not written in C
-void createSyscall() {
+void createAsmHeader() {
+    printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
+    printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
     printf("if used _syscall\n");
     printf("_syscall:\n\tmov rax,rdi\n\tmov rdi,rsi\n\tmov rsi,rdx\n\tmov rdx,rcx\n");
     printf("\tsyscall\n\tret\n");
@@ -1259,14 +1244,13 @@ void createSyscall() {
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
 int main(int argc, char **argv) {
     if (argc < 2) {
+        dprintf(2, "mcc version 0.1\n");
         dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file && chmod +x file\n");
         return 1;
     }
     initSyms();
     initIrNames();
-    printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
-    printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
-    createSyscall();
+    createAsmHeader();
     compileFile(argv[1]);
     printf("postpone { segment readable writeable }\n");
     for (int i = 0; i < nsym; i++) {
