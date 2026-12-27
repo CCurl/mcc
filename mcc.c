@@ -25,6 +25,7 @@ void expect(int t) {
     next();
 }
 
+void nextExpect(int t) { next(); expect(t); }
 int isBTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
 int isAlpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 int isDigit(int c) { return c >= '0' && c <= '9'; }
@@ -68,28 +69,28 @@ int lookup(char *name) {
 }
 
 void initSyms() {
-    regName[0] = "rax"; regName[1] = "rcx"; regName[2] = "rdx"; regName[3] = "rbx";
-    regName[4] = "rsp"; regName[5] = "rbp"; regName[6] = "rsi"; regName[7] = "rdi";
-    regName[8] = "r8";  regName[9] = "r9"; regName[10] = "r10"; regName[11] = "r11";
-    regName[12] = "r12"; regName[13] = "r13"; regName[14] = "r14"; regName[15] = "r15";
-    regName8[0] = "al";  regName8[1] = "cl";  regName8[2] = "dl";  regName8[3] = "bl";
-    regName8[4] = "spl"; regName8[5] = "bpl"; regName8[6] = "sil"; regName8[7] = "dil";
-    regName8[8] = "r8b"; regName8[9] = "r9b"; regName8[10] = "r10b"; regName8[11] = "r11b";
-    regName8[12] = "r12b"; regName8[13] = "r13b"; regName8[14] = "r14b"; regName8[15] = "r15b";
-    regName32[0] = "eax"; regName32[1] = "ecx"; regName32[2] = "edx"; regName32[3] = "ebx";
-    regName32[4] = "esp"; regName32[5] = "ebp"; regName32[6] = "esi"; regName32[7] = "edi";
-    regName32[8] = "r8d"; regName32[9] = "r9d"; regName32[10] = "r10d"; regName32[11] = "r11d";
+    regName[0] = "rax";     regName[1] = "rcx";     regName[2] = "rdx";     regName[3] = "rbx";
+    regName[4] = "rsp";     regName[5] = "rbp";     regName[6] = "rsi";     regName[7] = "rdi";
+    regName[8] = "r8";      regName[9] = "r9";      regName[10] = "r10";    regName[11] = "r11";
+    regName[12] = "r12";    regName[13] = "r13";    regName[14] = "r14";    regName[15] = "r15";
+    regName8[0] = "al";     regName8[1] = "cl";     regName8[2] = "dl";     regName8[3] = "bl";
+    regName8[4] = "spl";    regName8[5] = "bpl";    regName8[6] = "sil";    regName8[7] = "dil";
+    regName8[8] = "r8b";    regName8[9] = "r9b";    regName8[10] = "r10b";  regName8[11] = "r11b";
+    regName8[12] = "r12b";  regName8[13] = "r13b";  regName8[14] = "r14b";  regName8[15] = "r15b";
+    regName32[0] = "eax";   regName32[1] = "ecx";   regName32[2] = "edx";   regName32[3] = "ebx";
+    regName32[4] = "esp";   regName32[5] = "ebp";   regName32[6] = "esi";   regName32[7] = "edi";
+    regName32[8] = "r8d";   regName32[9] = "r9d";   regName32[10] = "r10d"; regName32[11] = "r11d";
     regName32[12] = "r12d"; regName32[13] = "r13d"; regName32[14] = "r14d"; regName32[15] = "r15d";
-    argRegs[0] = RDI; argRegs[1] = RSI; argRegs[2] = RDX;     // rdi rsi rdx rcx r8 r9
-    argRegs[3] = RCX; argRegs[4] = R8;  argRegs[5] = R9;
-    calleeRegs[0] = RBX; calleeRegs[1] = R12; calleeRegs[2] = R13;
-    addSym("if", sKw, 0, kIf);         addSym("else", sKw, 0, kElse);
-    addSym("while", sKw, 0, kWhile);   addSym("for", sKw, 0, kFor);
-    addSym("return", sKw, 0, kReturn); addSym("break", sKw, 0, kBreak);
-    addSym("continue", sKw, 0, kContinue); addSym("goto", sKw, 0, kGoto);
-    addSym("int", sKw, 0, kInt);       addSym("char", sKw, 0, kChar);
-    addSym("long", sKw, 0, kLong);     addSym("void", sKw, 0, kVoid);
-    addSym("enum", sKw, 0, kEnum);     addSym("sizeof", sKw, 0, kSizeof);
+    calleeRegs[0] = RBX;    calleeRegs[1] = R12;    calleeRegs[2] = R13;
+    argRegs[0] = RDI;       argRegs[1] = RSI;       argRegs[2] = RDX;     // rdi rsi rdx rcx r8 r9
+    argRegs[3] = RCX;       argRegs[4] = R8;        argRegs[5] = R9;
+    addSym("if", sKw, 0, kIf);           addSym("else", sKw, 0, kElse);
+    addSym("while", sKw, 0, kWhile);     addSym("for", sKw, 0, kFor);
+    addSym("return", sKw, 0, kReturn);   addSym("break", sKw, 0, kBreak);
+    addSym("goto", sKw, 0, kGoto);       addSym("continue", sKw, 0, kContinue);
+    addSym("int", sKw, 0, kInt);         addSym("char", sKw, 0, kChar);
+    addSym("long", sKw, 0, kLong);       addSym("void", sKw, 0, kVoid);
+    addSym("enum", sKw, 0, kEnum);       addSym("sizeof", sKw, 0, kSizeof);
 }
 
 // ---------------------------------------------------------------- lexer
@@ -779,8 +780,7 @@ void primary() {
         ty = tChar + 8; lv = 0;
         next();
     } else if (tok == kSizeof) {
-        next();
-        expect('(');
+        nextExpect('(');
         n = sizeOf(stars(baseType()));
         expect(')');
         emit(iPushLit, n, 0, 0);
@@ -1097,8 +1097,7 @@ void stmt() {
             emit(iJump, l1, 0, 0);
         } else { // for loop
             // layout: init; l1: cond; jz l2; jmp l4; l3: step; jmp l1; l4: body; jmp l3; l2:
-            next();
-            expect('(');
+            nextExpect('(');
             if (isType(tok)) { localDecl(); }
             else {
                 expr();
@@ -1135,19 +1134,16 @@ void stmt() {
     } else if (tok == kBreak || tok == kContinue) {
         l1 = tok == kBreak ? brkLbl : contLbl;
         if (l1 == 0) { fatal("break/continue outside a loop"); }
-        next();
-        expect(';');
+        nextExpect(';');
         emit(iJump, l1, 0, 0);
     } else if (tok == kGoto) {
         next();
         if (tok != kId) { fatal("goto needs a label name"); }
         emit(iJump, labelFor(tokName, 0), 0, 0);
-        next();
-        expect(';');
+        nextExpect(';');
     } else if ((tok == kId) && (*src == ':')) {
         emit(iLabel, labelFor(tokName, 1), 0, 0);
-        next();
-        expect(':');
+        nextExpect(':');
         stmt();
     } else {
         expr();
@@ -1159,8 +1155,7 @@ void stmt() {
 // ---------------------------------------------------------------- top level
 void enumDecl() {
     int v = 0, id;
-    next();
-    expect('{');
+    nextExpect('{');
     while (tok != '}') {
         if (tok != kId) { fatal("enumerator expected"); }
         id = addSym(tokName, sEnum, tInt, 0);
@@ -1173,8 +1168,7 @@ void enumDecl() {
         symVal[id] = v++;
         if (tok == ',') { next(); }
     }
-    next();
-    expect(';');
+    nextExpect(';');
 }
 
 // parses the parameter list after the name; emits a function if a body follows
@@ -1190,7 +1184,7 @@ void funcDecl(char *nm, int rt) {
         if (tok == kId) { pid = addSym(tokName, sLocal, t, 0); next(); }
         else { pid = addSym("", sLocal, t, 0); }
         symParam[pid] = 1;
-        if (tok == '[') { next(); expect(']'); symType[pid] += 8; }
+        if (tok == '[') { nextExpect(']'); symType[pid] += 8; }
         if (n < REG_PARAMS_MAX) { symReg[pid] = calleeRegs[n]; }
         else {
             locOff += 8;
@@ -1284,7 +1278,7 @@ void createAsmHeader() {
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
 int main(int argc, char **argv) {
     if (argc < 2) {
-        dprintf(2, "mcc version 0.1\n");
+        dprintf(2, "mcc version 2026.12.27\n");
         dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file && chmod +x file\n");
         return 1;
     }
@@ -1294,9 +1288,7 @@ int main(int argc, char **argv) {
     compileFile(argv[1]);
     printf("postpone { segment readable writeable }\n");
     for (int i = 0; i < nsym; i++) {
-        if (symKind[i] == sGlobal) {
-            printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]);
-        }
+        if (symKind[i] == sGlobal) { printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]); }
     }
     return 0;
 }
