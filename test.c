@@ -767,6 +767,44 @@ void testFiles() {
     syscall(SYS_unlink, path, 0, 0);
 }
 
+int gotoSameName() {
+    goto out;
+    return 1;
+out:
+    return 2;
+}
+
+void testGoto() {
+    int i, n, done;
+    n = 0;
+    goto skip;
+    n = 1;
+skip:
+    check(n, 0, "forward goto skips code");
+    i = 0;
+again:
+    i++;
+    if (i < 5) { goto again; }
+    check(i, 5, "backward goto");
+    n = 0;
+    for (i = 0; i < 10; i++) {
+        for (done = 0; done < 10; done++) {
+            if (done == 3) { goto found; }
+            n++;
+        }
+    }
+found:
+    check(n, 3, "goto out of nested loops");
+    done = 0;
+    goto done;
+    n = 99;
+done:
+    check(done, 0, "label and local with the same name");
+    check(gotoSameName(), 2, "labels are per function");
+out:
+    check(n, 3, "same label name in two functions");
+}
+
 void testMain(int argc, char **argv) {
     check(argc >= 1, 1, "argc");
     check(argv[0][0] != 0, 1, "argv[0]");
@@ -786,6 +824,7 @@ int main(int argc, char **argv) {
     testPointers();
     testArrays();
     testControl();
+    testGoto();
     testScopes();
     testFunctions();
     testGlobals();

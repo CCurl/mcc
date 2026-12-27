@@ -78,14 +78,14 @@ Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Cal
   declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,
   prototypes, `...` in prototypes.
 - **Statements:** `if`/`else`, `while`, `for` (including `for (int i = 0; ...)`), `break`,
-  `continue`, `return`, blocks.
+  `continue`, `return`, `goto`, blocks.
 - **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
   `!`, unary `-`, `?:`, `=`, `+=`, `-=`, prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
   `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
 - **Preprocessor:** `#include "file"` is followed; the name is relative to the current folder (there
   is no include path). Every other `#` line is ignored.
 
-Not supported: `struct`, `union`, `switch`, `do`, `goto`, `typedef`, `unsigned`, `float`/`double`,
+Not supported: `struct`, `union`, `switch`, `do`, `typedef`, `unsigned`, `float`/`double`,
 function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
 compound assignment other than `+=` and `-=`, string concatenation, `#define`, `/* */` comments
 (use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
@@ -137,6 +137,8 @@ stmt         ::= block
                | "return" [ expr ] ";"
                | "break" ";"
                | "continue" ";"
+               | "goto" ID ";"
+               | ID ":" stmt
                | expr ";"
 
 local-decl   ::= base-type local-var { "," local-var } ";"
@@ -182,14 +184,16 @@ comment  ::= "//" up to the end of the line
 directive::= "#include" '"' file '"'  |  "#" anything else, which is ignored
 ```
 
-The keywords are `if else while for return break continue int char long void enum sizeof`.
+The keywords are `if else while for return break continue goto int char long void enum sizeof`.
 Operators and punctuation: `+ - * / % & | ^ ~ ! < > = ? : , ; ( ) [ ] { }`, `== != <= >= && ||`,
 `<< >> ++ -- += -=` and `...`.
 
 What the grammar does not say (these are checked later and reported as errors): the left side of an
 assignment, `++`, `--` and `&` must be an lvalue; `*` and `[]` need a pointer; calls need a
 declared function and at most 6 arguments; functions have at most 6 parameters; `break` and
-`continue` need an enclosing loop.
+`continue` need an enclosing loop; every `goto` needs a label defined in the same function, and a label
+may be defined only once per function (at most 32 labels per function). Labels are not block-scoped
+and do not share a namespace with variables.
 
 ## Runtime
 

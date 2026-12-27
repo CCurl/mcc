@@ -30,6 +30,9 @@ test: mcc
 	expect 'int main() { return x; }' 'undefined identifier'; \
 	expect 'int main() { return 1 }' 'expected token'; \
 	expect 'int main() { break; }' 'outside a loop'; \
+	expect 'int main() { goto nowhere; }' 'undefined label nowhere'; \
+	expect 'int main() { a: ; a: ; }' 'duplicate label a'; \
+	expect 'int main() { goto 1; }' 'goto needs a label name'; \
 	expect 'int x; int main() { return x(); }' 'not a function'; \
 	expect 'int main() { 1 = 2; }' 'lvalue required'; \
 	expect 'int main() { return *1; }' 'dereference of non-pointer'; \

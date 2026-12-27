@@ -86,7 +86,7 @@ void initSyms() {
     addSym("if", sKw, 0, kIf);         addSym("else", sKw, 0, kElse);
     addSym("while", sKw, 0, kWhile);   addSym("for", sKw, 0, kFor);
     addSym("return", sKw, 0, kReturn); addSym("break", sKw, 0, kBreak);
-    addSym("continue", sKw, 0, kContinue);
+    addSym("continue", sKw, 0, kContinue); addSym("goto", sKw, 0, kGoto);
     addSym("int", sKw, 0, kInt);       addSym("char", sKw, 0, kChar);
     addSym("long", sKw, 0, kLong);     addSym("void", sKw, 0, kVoid);
     addSym("enum", sKw, 0, kEnum);     addSym("sizeof", sKw, 0, kSizeof);
@@ -646,6 +646,41 @@ int stars(int t) {
 
 int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no loop"
 
+// A goto label is an identifier followed by ':' at the start of a statement. The lexer has only one
+// token of lookahead, so this peeks at the raw source after the identifier.
+// Blanks, newlines and // comments are skipped; #include between the label and ':' is not handled.
+int labelAhead() {
+    char *p = src;
+    while (1) {
+        if (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') { p++; }
+        else if (*p == '/' && p[1] == '/') { while (*p && *p != '\n') { p++; } }
+        else { return *p == ':'; }
+    }
+}
+
+// Returns the IR label for a goto label, creating it on first use, since a goto can precede its label.
+int labelFor(char *name, int define) {
+    int i;
+    for (i = 0; i < nLbls; i++) {
+        if (strcmp(lblNames + i * TOK_NAME_MAX, name) == 0) { break; }
+    }
+    if (i == nLbls) {
+        if (nLbls == LABEL_MAX) { fatal("too many goto labels in function"); }
+        strcpy(lblNames + i * TOK_NAME_MAX, name);
+        lblNum[i] = newLbl();
+        lblDefined[i] = 0;
+        nLbls++;
+    }
+    if (define) {
+        if (lblDefined[i]) {
+            dprintf(2, "mcc: line %d: duplicate label %s\n", line, name);
+            exit(1);
+        }
+        lblDefined[i] = 1;
+    }
+    return lblNum[i];
+}
+
 // ---------------------------------------------------------------- expressions
 // Each expression leaves one value on the IR stack. If lv is set, the value is an lvalue and the
 // stack holds its address instead; rv() turns that into the value.
@@ -1114,6 +1149,17 @@ void stmt() {
         next();
         expect(';');
         emit(iJump, l1, 0, 0);
+    } else if (tok == kGoto) {
+        next();
+        if (tok != kId) { fatal("goto needs a label name"); }
+        emit(iJump, labelFor(tokName, 0), 0, 0);
+        next();
+        expect(';');
+    } else if (tok == kId && labelAhead()) {
+        emit(iLabel, labelFor(tokName, 1), 0, 0);
+        next();
+        expect(':');
+        stmt();
     } else {
         expr();
         emit(iDrop, 0, 0, 0);
@@ -1173,6 +1219,7 @@ void funcDecl(char *nm, int rt) {
     }
     irLen = 0;
     strPoolLen = 0;
+    nLbls = 0;
     pushReg(RBP);
     emitIR(iMovAB, RBP, RSP, 0);
     frame = irLen;
@@ -1188,6 +1235,12 @@ void funcDecl(char *nm, int rt) {
         else { emit(iParam, symVal[save + i], i, 0); }
     }
     compound();
+    for (i = 0; i < nLbls; i++) {
+        if (lblDefined[i] == 0) {
+            dprintf(2, "mcc: undefined label %s in function %s\n", lblNames + i * TOK_NAME_MAX, nm);
+            exit(1);
+        }
+    }
     emit(iPushLit, 0, 0, 0);               // falling off the end returns 0
     emitRet();
     irA[frame] = (locOff + 15) & ~15;

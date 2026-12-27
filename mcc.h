@@ -21,7 +21,7 @@ char *strcpy(char *dst, char *src);
 // ---- tokens: single-character tokens are their own ASCII code ----
 enum {
     kEof = 128, kNum, kId, kStr,
-    kIf, kElse, kWhile, kFor, kReturn, kBreak, kContinue,
+    kIf, kElse, kWhile, kFor, kReturn, kBreak, kContinue, kGoto,
     kInt, kChar, kLong, kVoid, kEnum, kSizeof,
     kEq, kNe, kLe, kGe, kAnd, kOr, kShl, kShr, kInc, kDec, kAddEq, kSubEq, kEllipsis
 };
@@ -36,7 +36,8 @@ enum { tChar = 1, tInt, tLong, tVoid };
 enum {
     INC_DEPTH_MAX = 8, TOK_NAME_MAX = 64, STR_BUF_MAX = 4096,
     POOL_MAX = 131072, SYM_MAX = 2000, ARG_REGS_MAX = 6, REG_PARAMS_MAX = 3, REG_NAMES_MAX = 16,
-    IR_MAX = 65536, IR_NAMES_MAX = 64, STR_POOL_MAX = 262144
+    IR_MAX = 65536, IR_NAMES_MAX = 64, STR_POOL_MAX = 262144,
+    LABEL_MAX = 32, LABEL_NAMES_MAX = 2048  // goto labels per function; LABEL_MAX * TOK_NAME_MAX
 };
 
 // ---- lexer state ----
@@ -74,6 +75,12 @@ int calleeRegs[REG_PARAMS_MAX];  // registers holding the first REG_PARAMS_MAX p
 char *regName[REG_NAMES_MAX];
 char *regName8[REG_NAMES_MAX];
 char *regName32[REG_NAMES_MAX];
+
+// ---- goto labels: per function, kept apart from the block-scoped symbol table ----
+char lblNames[LABEL_NAMES_MAX];  // LABEL_MAX names, TOK_NAME_MAX bytes each
+int lblNum[LABEL_MAX];           // IR label number, from newLbl()
+int lblDefined[LABEL_MAX];       // 1 once the label has been defined
+int nLbls;
 
 // ---- intermediate representation ----
 // The parser emits IR for one function at a time; emitFunction turns it into FASM once the body is
@@ -160,6 +167,8 @@ void emitOp(int op, long a, long b, long c);
 void emitString(long label, long off, long len);
 void emitFunction(int id);
 int  prec(int t);
+int  labelAhead();
+int  labelFor(char *name, int define);
 void rv();
 void scaleTop(int sz);
 void arithOp(int op, int lt, int rt);
