@@ -8,6 +8,11 @@ void bench(long num) {
     while (num) { num--; }
 }
 
-void main() {
+int main() {
+    long start, end;
+    start = timer();
     bench(mil(1000));
+    end = timer();
+    printf("Elapsed time: %ld ms\n", end-start);
+    return 0;
 }

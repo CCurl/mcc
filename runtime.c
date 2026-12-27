@@ -12,8 +12,9 @@ enum { S_IRUSR = 0x100, S_IWUSR = 0x80, S_IRGRP = 0x20, S_IWGRP = 0x10, S_IROTH 
 enum { SEEK_SET = 0, SEEK_END = 2 };
 enum {
     SYS_read = 0, SYS_write = 1, SYS_open = 2, SYS_close = 3, SYS_lseek = 8, SYS_brk = 12,
-    SYS_exit = 60, SYS_unlink = 87
+    SYS_exit = 60, SYS_unlink = 87, SYS_clock_gettime = 228
 };
+enum { CLOCK_REALTIME = 0 };
 
 #ifdef __MCC__
 
@@ -29,6 +30,8 @@ long read(int fd, char *buf, long n) { return syscall(SYS_read, fd, buf, n); }
 int open(char *path, int flags, int mode) { return syscall(SYS_open, path, flags, mode); }
 int close(int fd) { return syscall(SYS_close, fd, 0, 0); }
 long lseek(int fd, long off, int whence) { return syscall(SYS_lseek, fd, off, whence); }
+// ts is a struct timespec: ts[0] is seconds and ts[1] is nanoseconds (both 8 bytes on x86-64)
+int clock_gettime(int clk, long *ts) { return syscall(SYS_clock_gettime, clk, ts, 0); }
 
 void flushOut() {
     if (outLen > 0) write(1, outBuf, outLen);
@@ -124,3 +127,10 @@ int dprintf(int fd, char *fmt, long a, long b, long c, long d) {
     return 0;
 }
 #endif // __MCC__
+
+// helper function to get current time in milliseconds
+long timer() {
+    long ts[2];
+    clock_gettime(CLOCK_REALTIME, ts);
+    return ts[0] * 1000 + ts[1] / 1000000;
+}
