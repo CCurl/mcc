@@ -85,13 +85,19 @@ void putCh(int fd, int c) {
     outBuf[outLen++] = c;
 }
 
-void putNum(int fd, long v) {
+void putNum(int fd, long v, long isHex, char hexA) {
     char tmp[24];
-    int n = 0;
+    int n = 0, b;
+    b = isHex ? 16 : 10;
     if (v < 0) { putCh(fd, '-'); v = -v; }
     if (v == 0) { putCh(fd, '0'); }
-    while (v > 0) { tmp[n++] = '0' + v % 10; v = v / 10; }
-    while (n > 0) { putCh(fd, tmp[--n]); }
+    while (v > 0) {
+        char d = (v % b) + '0';
+        if (d > '9') { d += (hexA=='a') ? 39 : 7; }
+        tmp[n++] = d;
+        v = v / b;
+    }
+    while (n) { putCh(fd, tmp[--n]); }
 }
 
 // supports %d (also %ld), %s, %c and %%
@@ -102,7 +108,9 @@ void vfmt(int fd, char *f, long *args) {
         if (*f != '%') { putCh(fd, *f++); continue; }
         f++;
         if (*f == 'l') { f++; }
-        if (*f == 'd') { putNum(fd, args[n++]); }
+        if (*f == 'd') { putNum(fd, args[n++], 0, 'x'); }
+        else if (*f == 'x') { putNum(fd, args[n++], 1, 'a'); }
+        else if (*f == 'X') { putNum(fd, args[n++], 1, 'A'); }
         else if (*f == 's') {
             s = (char *)args[n++];
             while (*s) { putCh(fd, *s++); }
