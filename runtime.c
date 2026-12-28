@@ -16,6 +16,7 @@ enum {
 };
 enum { CLOCK_REALTIME = 0 };
 
+// #define __MCC__
 #ifdef __MCC__
 
 long syscall(long n, long a, long b, long c);
@@ -85,34 +86,34 @@ void putCh(int fd, int c) {
     outBuf[outLen++] = c;
 }
 
-void putNum(int fd, long v, long isHex, char hexA) {
+void putNum(int fd, long v, long base, int isUpper) {
     char tmp[24];
-    int n = 0, b;
-    b = isHex ? 16 : 10;
+    int n = 0;
     if (v < 0) { putCh(fd, '-'); v = -v; }
     if (v == 0) { putCh(fd, '0'); }
-    while (v > 0) {
-        char d = (v % b) + '0';
-        if (d > '9') { d += (hexA=='a') ? 39 : 7; }
+    while (v) {
+        char d = (v % base) + '0';
+        if (d > '9') { d += (isUpper ? 7 : 39); }
         tmp[n++] = d;
-        v = v / b;
+        v = v / base;
     }
     while (n) { putCh(fd, tmp[--n]); }
 }
 
-// supports %d (also %ld), %s, %c and %%
+// supports %d, %d, %s, %c, %x, and %X
+// %[char] just prints the character( eg- "%a" prints "a")
+// NOTE: %l[x] is unnecessary since all numbers are already longs
 void vfmt(int fd, char *f, long *args) {
     int n = 0;
-    char *s;
     while (*f) {
         if (*f != '%') { putCh(fd, *f++); continue; }
         f++;
         if (*f == 'l') { f++; }
-        if (*f == 'd') { putNum(fd, args[n++], 0, 'x'); }
-        else if (*f == 'x') { putNum(fd, args[n++], 1, 'a'); }
-        else if (*f == 'X') { putNum(fd, args[n++], 1, 'A'); }
+        if (*f == 'd') { putNum(fd, args[n++], 10, 0); }
+        else if (*f == 'x') { putNum(fd, args[n++], 16, 0); }
+        else if (*f == 'X') { putNum(fd, args[n++], 16, 1); }
         else if (*f == 's') {
-            s = (char *)args[n++];
+            char *s = (char *)args[n++];
             while (*s) { putCh(fd, *s++); }
         }
         else if (*f == 'c') { putCh(fd, args[n++]); }
