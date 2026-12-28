@@ -35,7 +35,7 @@ long lseek(int fd, long off, int whence) { return syscall(SYS_lseek, fd, off, wh
 int clock_gettime(int clk, long *ts) { return syscall(SYS_clock_gettime, clk, ts, 0); }
 
 void flushOut() {
-    if (outLen > 0) write(1, outBuf, outLen);
+    if (outLen > 0) { write(1, outBuf, outLen); }
     outLen = 0;
 }
 
@@ -47,7 +47,7 @@ void exit(int code) {
 // bump allocator on top of brk; memory is never freed
 void *malloc(long n) {
     long p;
-    if (heapEnd == 0) heapEnd = syscall(SYS_brk, 0, 0, 0);
+    if (heapEnd == 0) { heapEnd = syscall(SYS_brk, 0, 0, 0); }
     p = heapEnd;
     heapEnd = p + ((n + 15) & ~15);
     syscall(SYS_brk, heapEnd, 0, 0);
@@ -56,7 +56,7 @@ void *malloc(long n) {
 
 long strlen(char *s) {
     long n = 0;
-    while (s[n]) n++;
+    while (s[n]) { n++; }
     return n;
 }
 
@@ -73,7 +73,7 @@ int strncmp(char *a, char *b, long n) {
 
 char *strcpy(char *d, char *s) {
     char *r = d;
-    while (*s) *d++ = *s++;
+    while (*s) { *d++ = *s++; }
     *d = 0;
     return r;
 }
@@ -86,21 +86,25 @@ void putCh(int fd, int c) {
     outBuf[outLen++] = c;
 }
 
-void putNum(int fd, long v, long base, int isUpper) {
+void putStr(int fd, char *s) {
+    while (*s) { putCh(fd, *s++); }
+}
+
+void putNum(int fd, long v, int base, int isUpper) {
     char tmp[24];
     int n = 0;
     if (v < 0) { putCh(fd, '-'); v = -v; }
     if (v == 0) { putCh(fd, '0'); }
     while (v) {
         char d = (v % base) + '0';
+        v = v / base;
         if (d > '9') { d += (isUpper ? 7 : 39); }
         tmp[n++] = d;
-        v = v / base;
     }
     while (n) { putCh(fd, tmp[--n]); }
 }
 
-// supports %d, %d, %s, %c, %x, and %X
+// supports %d, %s, %c, %x, and %X
 // %[char] just prints the character( eg- "%a" prints "a")
 // NOTE: %l[x] is unnecessary since all numbers are already longs
 void vfmt(int fd, char *f, long *args) {
@@ -112,11 +116,8 @@ void vfmt(int fd, char *f, long *args) {
         if (*f == 'd') { putNum(fd, args[n++], 10, 0); }
         else if (*f == 'x') { putNum(fd, args[n++], 16, 0); }
         else if (*f == 'X') { putNum(fd, args[n++], 16, 1); }
-        else if (*f == 's') {
-            char *s = (char *)args[n++];
-            while (*s) { putCh(fd, *s++); }
-        }
-        else if (*f == 'c') { putCh(fd, args[n++]); }
+        else if (*f == 's') { putStr(fd, (char *)args[n++]); }
+        else if (*f == 'c') { putCh(fd, (int)args[n++]); }
         else { putCh(fd, *f); }
         f++;
     }
