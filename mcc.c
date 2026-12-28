@@ -26,9 +26,10 @@ void expect(int t) {
 }
 
 void nextExpect(int t) { next(); expect(t); }
-int isBTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
-int isAlpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-int isDigit(int c) { return c >= '0' && c <= '9'; }
+int BTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
+int isAlpha(int c) { return BTWi(c, 'a', 'z') || BTWi(c, 'A', 'Z') || (c == '_'); }
+int isDigit(int c) { return BTWi(c, '0', '9'); }
+void skipLine() { while (*src && (*src != '\n')) { src++; } }
 
 char *readFile(char *name) {
     int fd = open(name, O_RDONLY, 0);
@@ -102,15 +103,13 @@ void directive() {
     src++;
     if (strncmp(src, "include \"", 9) == 0) {
         src += 9;
-        while (*src && *src != '"') { name[n++] = *src++; } src++;
+        while (*src && (*src != '"')) { name[n++] = *src++; } src++;
         name[n] = 0;
-        while (*src && *src != '\n') { src++; }
+        skipLine();
         if (incDepth >= INC_DEPTH_MAX) { fatal("includes nested too deeply"); }
         incStack[incDepth++] = src;
         src = readFile(name);
-    } else {
-        while (*src && *src != '\n') { src++; }
-    }
+    } else { skipLine(); }
 }
 
 int esc(int c) {
@@ -135,10 +134,10 @@ void next() {
     while (1) {
         c = *src;
         if (c == '\n') { line++; src++; }
-        else if (c == ' ' || c == '\t' || c == '\r') { src++; }
-        else if (c == '/' && src[1] == '/') { while (*src && *src != '\n') { src++; } }
+        else if ((c == ' ') || (c == '\t') || (c == '\r')) { src++; }
+        else if ((c == '/') && (src[1] == '/')) { skipLine(); }
         else if (c == '#') { directive(); }
-        else if (c == 0 && incDepth > 0) { src = incStack[--incDepth]; }
+        else if ((c == 0) && (incDepth > 0)) { src = incStack[--incDepth]; }
         else break;
     }
     if (c == 0) { tok = kEof; return; }
@@ -150,16 +149,16 @@ void next() {
         }
         tokName[n] = 0;
         id = lookup(tokName);
-        tok = (id >= 0 && symKind[id] == sKw) ? symVal[id] : kId;
+        tok = ((id >= 0) && (symKind[id] == sKw)) ? symVal[id] : kId;
         return;
     }
     if (isDigit(c)) {
         tokVal = 0;
-        if (c == '0' && src[1] == 'x') {
+        if ((c == '0') && (src[1] == 'x')) {
             src += 2;
-            while (isDigit(*src) || ((*src | 32) >= 'a' && (*src | 32) <= 'f')) {
+            while (isDigit(*src) || BTWi((*src | 32), 'a', 'f')) {
                 n = *src++;
-                tokVal = tokVal * 16 + (n <= '9' ? n - '0' : (n | 32) - 'a' + 10);
+                tokVal = (tokVal * 16) + (n <= '9' ? n - '0' : (n | 32) - 'a' + 10);
             }
         } else {
             while (isDigit(*src)) { tokVal = tokVal * 10 + *src++ - '0'; }
@@ -363,7 +362,7 @@ void unaryOp(int op, long a, long b, long c) {
 
 void emit(int op, long a, long b, long c) {
     if (op == iPushLit) {
-        if (isBTWi(a, -1000000000, 1000000000)) { emitIR(iPushLit, a, 0, 0); }
+        if (BTWi(a, -INT32_MAX, INT32_MAX)) { emitIR(iPushLit, a, 0, 0); }
         else {
             emitIR(iMovALit, RAX, a, 0);
             pushReg(RAX);
@@ -441,8 +440,8 @@ long foldBin(int op, long a, long b) {
 // shift counts, and a result that does not fit in an int (irA is an int)
 int canBeFolded(int op, long a, long b) {
     if ((op == '/' || op == '%') && b == 0) { return 0; }
-    if ((op == kShl || op == kShr) && !isBTWi(b, 0, 30)) { return 0; }
-    return isBTWi(foldBin(op, a, b), -INT32_MAX, INT32_MAX);
+    if ((op == kShl || op == kShr) && !BTWi(b, 0, 30)) { return 0; }
+    return BTWi(foldBin(op, a, b), -INT32_MAX, INT32_MAX);
 }
 
 // index of the first instruction at or after n that is not an iNoop (irLen if there is none)
@@ -547,7 +546,7 @@ int optimizeFunction() {
             setIR(i, iJcc, irA[n], irA[i], irOp[n] == iJnz);
             irOp[n] = iNoop;
             isOptimized = 1;
-        } else if (irOp[i] == iMovALit && irA[i] == RCX && irOp[n] == iJcc && isBTWi(irB[i], -INT32_MAX, INT32_MAX)) {
+        } else if (irOp[i] == iMovALit && irA[i] == RCX && irOp[n] == iJcc && BTWi(irB[i], -INT32_MAX, INT32_MAX)) {
             // cmp rax,imm replaces mov rcx,imm + cmp rax,rcx; the operator is read before irB is overwritten
             printf("; movALit rcx/jcc -> jccLit at %d\n", i);
             int cmpOp = irB[n];
@@ -674,6 +673,11 @@ int labelFor(char *name, int define) {
 // ---------------------------------------------------------------- expressions
 // Each expression leaves one value on the IR stack. If lv is set, the value is an lvalue and the
 // stack holds its address instead; rv() turns that into the value.
+// register parameters have no address: their values are read and written with push and pop.
+// char and int values are kept sign-extended, as iLoad does for memory.
+void exprRV() {  expr(); rv(); }
+void sExt(int t) { if ((t == tChar) || (t == tInt)) { emit(iSext, t, 0, 0); } }
+void pushRegVal(int r, int t) { pushReg(r); sExt(t); }
 
 int prec(int t) {
     if (t == kOr) { return 1; }
@@ -689,16 +693,9 @@ int prec(int t) {
     return 0;
 }
 
-// register parameters have no address: their values are read and written with push and pop.
-// char and int values are kept sign-extended, as iLoad does for memory.
-void pushRegVal(int r, int t) {
-    pushReg(r);
-    if (t == tChar || t == tInt) { emit(iSext, t, 0, 0); }
-}
-
 // pops the value on top into register r; the value stays on the stack
 void storeReg(int r, int t) {
-    if (t == tChar || t == tInt) { emit(iSext, t, 0, 0); }
+    sExt(t);
     emit(iPushTop, 0, 0, 0);
     popReg(r);
 }
@@ -742,7 +739,7 @@ void arithOp(int op, int lt, int rt) {
         return;
     }
     emit(iBin, op, 0, 0);
-    if (op == '<' || op == '>' || op == kLe || op == kGe || op == kEq || op == kNe) ty = tInt;
+    if (op == '<' || op == '>' || op == kLe || op == kGe || op == kEq || op == kNe) { ty = tInt; }
 }
 
 // System V call: args pushed left to right; the IR call op pops them into registers
@@ -753,9 +750,7 @@ void call(int id) {
     rt = symType[id];
     next();
     while (tok != ')') {
-        expr();
-        rv();
-        n++;
+        exprRV(); n++;
         if (tok == ',') { next(); }
         else break;
     }
@@ -797,22 +792,18 @@ void primary() {
             ty = tInt; lv = 0;
         } else if (symKind[id] == sFunc) { fatal("function used as a value"); }
         else {
-            if (direct && symParam[id] && tok != '[') {
+            if (direct && symParam[id] && (tok != '[')) {
                 dprintf(2, "mcc: line %d: cannot take the address of parameter %s\n", line, symName[id]);
                 exit(1);
             }
             ty = symType[id];
-            if (symReg[id]) {
-                lvReg = symReg[id];
-                lv = 1;
-            } else {
+            if (symReg[id]) { lvReg = symReg[id]; lv = 1; }
+            else {
                 lvReg = 0;
                 if (symKind[id] == sLocal) emit(iAddrLocal, symVal[id], 0, 0);
                 else emit(iAddrGlobal, id, 0, 0);
-                if (symArr[id]) {                 // an array is its own address
-                    ty += 8;
-                    lv = 0;
-                } else { lv = 1; }
+                if (symArr[id]) { ty += 8; lv = 0; }  // an array is its own address
+                else { lv = 1; }
             }
         }
     } else { fatal("syntax error"); }
@@ -828,9 +819,9 @@ void incDec(int op, int post) {
         int k = t;
         if (k < tChar || k > tLong) { k = tLong; }   // pointers are plain 64-bit values
         emit(iIncReg, r, d, k * 4 + (post ? 2 : 1));
-    } else emit(iIncMem, t, d, post ? 2 : 1);       // [addr] -> [old] or [new]
-    lv = 0;
+    } else { emit(iIncMem, t, d, post ? 2 : 1); }      // [addr] -> [old] or [new]
     ty = t;
+    lv = 0;
 }
 
 void postfixOps() {
@@ -841,8 +832,7 @@ void postfixOps() {
             rv();
             t = ty;
             if (t < 8) { fatal("subscript of non-pointer"); }
-            expr();
-            rv();
+            exprRV();
             scaleTop(sizeOf(t - 8));
             emit(iBin, '+', 0, 0);
             expect(']');
@@ -882,8 +872,8 @@ void unary() {
         unary();
         addrOf = 0;
         if (!lv) { fatal("cannot take address"); }
-        lv = 0;
         ty += 8;
+        lv = 0;
     } else if (tok == kInc || tok == kDec) {
         t = tok;
         nextUnary(0);
@@ -895,7 +885,7 @@ void unary() {
             expect(')');
             unary();
             rv();
-            if (t == tChar || t == tInt) { emit(iSext, t, 0, 0); }
+            sExt(t);
             ty = t;
         } else {
             expr();
@@ -964,13 +954,11 @@ void expr() {
         l1 = newLbl();
         l2 = newLbl();
         emit(iJz, l1, 0, 0);
-        expr();
-        rv();
+        exprRV();
         emit(iJump, l2, 0, 0);
         emit(iLabel, l1, 0, 0);
         expect(':');
-        expr();
-        rv();
+        exprRV();
         emit(iLabel, l2, 0, 0);
     } else if (tok == '=' || tok == kAddEq || tok == kSubEq) {
         op = tok;
@@ -978,24 +966,21 @@ void expr() {
         t = ty;
         r = lvReg;
         next();
-        if (op == '=') {
-            expr();
-            rv();
-        } else {
+        if (op == '=') { exprRV(); }
+        else {
             if (r) { pushRegVal(r, t); }
             else {
                 emit(iPushTop, 0, 0, 0);
                 emit(iLoad, t, 0, 0);            // [addr old]
             }
-            expr();
-            rv();
+            exprRV();
             rt = ty;
             arithOp(op == kAddEq ? '+' : '-', t, rt);
         }
         if (r) { storeReg(r, t); }
         else { emit(iStore, t, 0, 0); }
-        lv = 0;
         ty = t;
+        lv = 0;
     }
 }
 
@@ -1044,13 +1029,12 @@ void localDecl() {
             if (symArr[id]) { fatal("array initialiser not supported"); }
             next();
             emit(iAddrLocal, symVal[id], 0, 0);
-            expr();
-            rv();
+            exprRV();
             emit(iStore, t, 0, 0);
             emit(iDrop, 0, 0, 0);
         }
-        if (tok == ',') next();
-        else break;
+        if (tok == ',') { next(); }
+        else { break; }
     }
     expect(';');
 }
@@ -1105,8 +1089,7 @@ void stmt() {
                 expect(';');
             }
             emit(iLabel, l1, 0, 0);
-            expr();
-            rv();
+            exprRV();
             emit(iJz, l2, 0, 0);
             expect(';');
             emit(iJump, l4, 0, 0);
@@ -1125,10 +1108,8 @@ void stmt() {
         nsym = save;
     } else if (tok == kReturn) {
         next();
-        if (tok != ';') {
-            expr();
-            rv();
-        } else { emit(iPushLit, 0, 0, 0); }
+        if (tok != ';') { exprRV(); }
+        else { emit(iPushLit, 0, 0, 0); }
         expect(';');
         emitRet();
     } else if (tok == kBreak || tok == kContinue) {
@@ -1252,7 +1233,7 @@ void topLevel() {
         id = addSym(nm, sGlobal, t, (n > 0 ? n : 1) * sizeOf(t));
         symArr[id] = n > 0;
         if (tok == ',') { next(); }
-        else break;
+        else { break; }
     }
     expect(';');
 }
