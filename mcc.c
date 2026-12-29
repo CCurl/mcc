@@ -83,19 +83,19 @@ void initSyms() {
     regName32[8] = "r8d";   regName32[9] = "r9d";   regName32[10] = "r10d"; regName32[11] = "r11d";
     regName32[12] = "r12d"; regName32[13] = "r13d"; regName32[14] = "r14d"; regName32[15] = "r15d";
     calleeRegs[0] = RBX;    calleeRegs[1] = R12;    calleeRegs[2] = R13;
-    argRegs[0] = RDI;       argRegs[1] = RSI;       argRegs[2] = RDX;     // rdi rsi rdx rcx r8 r9
+    argRegs[0] = RDI;       argRegs[1] = RSI;       argRegs[2] = RDX;
     argRegs[3] = RCX;       argRegs[4] = R8;        argRegs[5] = R9;
-    addSym("if", sKw, 0, kIf);           addSym("else", sKw, 0, kElse);
-    addSym("while", sKw, 0, kWhile);     addSym("for", sKw, 0, kFor);
-    addSym("return", sKw, 0, kReturn);   addSym("break", sKw, 0, kBreak);
-    addSym("goto", sKw, 0, kGoto);       addSym("continue", sKw, 0, kContinue);
-    addSym("int", sKw, 0, kInt);         addSym("char", sKw, 0, kChar);
-    addSym("long", sKw, 0, kLong);       addSym("void", sKw, 0, kVoid);
-    addSym("enum", sKw, 0, kEnum);       addSym("sizeof", sKw, 0, kSizeof);
+    addSym("if",     sKw, 0, kIf);        addSym("else",     sKw, 0, kElse);
+    addSym("while",  sKw, 0, kWhile);     addSym("for",      sKw, 0, kFor);
+    addSym("return", sKw, 0, kReturn);    addSym("break",    sKw, 0, kBreak);
+    addSym("goto",   sKw, 0, kGoto);      addSym("continue", sKw, 0, kContinue);
+    addSym("int",    sKw, 0, kInt);       addSym("char",     sKw, 0, kChar);
+    addSym("long",   sKw, 0, kLong);      addSym("void",     sKw, 0, kVoid);
+    addSym("enum",   sKw, 0, kEnum);      addSym("sizeof",   sKw, 0, kSizeof);
 }
 
 // ---------------------------------------------------------------- lexer
-// '#include "file"' is supported; every other directive (incl. <...> includes) is ignored.
+// '#include "file"' is supported; every other directive is ignored.
 // The file name is relative to the current folder.
 void directive() {
     char name[256];
@@ -161,7 +161,7 @@ void next() {
                 tokVal = (tokVal * 16) + (n <= '9' ? n - '0' : (n | 32) - 'a' + 10);
             }
         } else {
-            while (isDigit(*src)) { tokVal = tokVal * 10 + *src++ - '0'; }
+            while (isDigit(*src)) { tokVal = (tokVal * 10) + *(src++) - '0'; }
         }
         tok = kNum;
         return;
@@ -170,6 +170,7 @@ void next() {
         src++;
         tokVal = *src++;
         if (tokVal == '\\') { tokVal = esc(*src++); }
+        if (*src != '\'') { fatal("bad char literal"); }
         src++;
         tok = kNum;
         return;
@@ -446,7 +447,7 @@ int canBeFolded(int op, long a, long b) {
 
 // index of the first instruction at or after n that is not an iNoop (irLen if there is none)
 int nextOp(int n) {
-    while (n < irLen && irOp[n] == iNoop) { n++; }
+    while ((n < irLen) && (irOp[n] == iNoop)) { n++; }
     return n;
 }
 
@@ -627,6 +628,7 @@ int sizeOf(int t) {
 }
 
 int isType(int t) { return t == kInt || t == kChar || t == kLong || t == kVoid; }
+int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no loop"
 
 int baseType() {
     int t = 0;
@@ -643,9 +645,6 @@ int stars(int t) {
     while (tok == '*') { t += 8; next(); }
     return t;
 }
-
-int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no loop"
-
 
 // Returns the IR label for a goto label, creating it on first use, since a goto can precede its label.
 int labelFor(char *name, int define) {
@@ -825,12 +824,11 @@ void incDec(int op, int post) {
 }
 
 void postfixOps() {
-    int t;
     while (1) {
         if (tok == '[') {
             next();
             rv();
-            t = ty;
+            int t = ty;
             if (t < 8) { fatal("subscript of non-pointer"); }
             exprRV();
             scaleTop(sizeOf(t - 8));
@@ -840,7 +838,7 @@ void postfixOps() {
             lv = 1;
             lvReg = 0;
         } else if (tok == kInc || tok == kDec) {
-            t = tok;
+            int t = tok;
             next();
             incDec(t, 1);
         } else { break; }
@@ -850,9 +848,8 @@ void postfixOps() {
 void nextUnary(int doRv) { next(); unary(); if (doRv) rv(); }
 
 void unary() {
-    int t;
-    if (tok == '-' || tok == '~') {
-        t = tok;
+    if ((tok == '-') || (tok == '~')) {
+        int t = tok;
         nextUnary(1);
         emit(t == '-' ? iNeg : iNot, 0, 0, 0);
     } else if (tok == '!') {
@@ -875,13 +872,13 @@ void unary() {
         ty += 8;
         lv = 0;
     } else if (tok == kInc || tok == kDec) {
-        t = tok;
+        int t = tok;
         nextUnary(0);
         incDec(t, 0);
     } else if (tok == '(') {
         next();
         if (isType(tok)) {
-            t = stars(baseType());
+            int t = stars(baseType());
             expect(')');
             unary();
             rv();
@@ -1142,9 +1139,8 @@ void enumDecl() {
         id = addSym(tokName, sEnum, tInt, 0);
         next();
         if (tok == '=') {
-            next();
+            nextExpect(kNum);
             v = tokVal;
-            expect(kNum);
         }
         symVal[id] = v++;
         if (tok == ',') { next(); }
@@ -1155,7 +1151,7 @@ void enumDecl() {
 // parses the parameter list after the name; emits a function if a body follows
 void funcDecl(char *nm, int rt) {
     int id = lookup(nm), save, n = 0, t, i, pid, frame;
-    if (id < 0 || symKind[id] != sFunc) { id = addSym(nm, sFunc, rt, 0); }
+    if ((id < 0) || (symKind[id] != sFunc)) { id = addSym(nm, sFunc, rt, 0); }
     save = nsym;
     locOff = 0;
     next();
@@ -1230,7 +1226,7 @@ void topLevel() {
             n = arrayDim();
             expect(']');
         }
-        id = addSym(nm, sGlobal, t, (n > 0 ? n : 1) * sizeOf(t));
+        id = addSym(nm, sGlobal, t, (n ? n : 1) * sizeOf(t));
         symArr[id] = n > 0;
         if (tok == ',') { next(); }
         else { break; }
@@ -1259,7 +1255,7 @@ void createAsmHeader() {
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
 int main(int argc, char **argv) {
     if (argc < 2) {
-        dprintf(2, "mcc version 2026.12.27\n");
+        dprintf(2, "mcc version 2026.12.29\n");
         dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file && chmod +x file\n");
         return 1;
     }
