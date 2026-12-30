@@ -6,7 +6,7 @@
 //
 // The runtime library is in "runtime.c". Programs include it themselves,
 // There are no va_lists, so printf accepts at most 5 arguments after the format and dprintf at
-// most 4 (they arrive in registers). The only non-C code is the _syscall function made by main().
+// most 4 (they arrive in registers). The only non-C code is the _syscall function made by asmStart().
 
 #include "mcc.h"
 #include "runtime.c"
@@ -99,6 +99,7 @@ void includeFile(char *ln, char *buf, int n) {
     ln += 9;
     while (*ln && (*ln != '"')) { buf[n++] = *ln++; }
     buf[n] = 0;
+    if (*ln != '"') { fatal("#include missing closing quote"); }
     if (incDepth >= INC_DEPTH_MAX) { fatal("includes nested too deeply"); }
     incStack[incDepth++] = src;
     src = readFile(buf);
@@ -121,10 +122,10 @@ void doIfNDef(char *ln, char *symName) {
     if (strncmp(ln, "ifndef ", 7) != 0) { return; }
     ln = collectWord(ln+7, symName);
     if (lookup(symName) < 0) { return; } // Symbol is not defined
-    while (*src) {
+    while (*src) {     // Skip to the first #endif
         ln = ++src;
         skipLine();
-        if ((*ln == '#') && (strncmp(ln+1, "endif", 5) == 0)) { break; }
+        if (strncmp(ln, "#endif", 6) == 0) { break; }
     }
 }
 
@@ -253,20 +254,15 @@ void unaryOp(int op, long a, long b, long c) {
 void emit(int op, long a, long b, long c) {
     if (op == iPushLit) {
         if (BTWi(a, -INT32_MAX, INT32_MAX)) { emitIR(iPushLit, a, 0, 0); }
-        else {
-            emitIR(iMovALit, RAX, a, 0);
-            pushReg(RAX);
-        }
+        else { emitIR(iMovALit, RAX, a, 0); pushReg(RAX); }
     } else if (op == iAddrLocal || op == iAddrGlobal || op == iAddrStr) {
-        emitIR(op, a, b, c);
-        pushReg(RAX);
+        emitIR(op, a, b, c); pushReg(RAX);
     } else if (op == iPushLocal) {
-        emitIR(op, a, b, c);
-        pushReg(RAX);
-    } else if (op == iLoad || op == iNeg || op == iNot || op == iSext) { unaryOp(op, a, b, c); }
-    else if (op == iJz || op == iJnz) {
-        popReg(RAX);
-        emitIR(op, a, b, c);
+        emitIR(op, a, b, c); pushReg(RAX);
+    } else if (op == iLoad || op == iNeg || op == iNot || op == iSext) {
+        unaryOp(op, a, b, c);
+    } else if (op == iJz || op == iJnz) {
+        popReg(RAX); emitIR(op, a, b, c);
     } else if (op == iRet) {
         popReg(RAX);         // the return value
         emitIR(iMovAB, RSP, RBP, 0);
@@ -283,10 +279,8 @@ void emit(int op, long a, long b, long c) {
         emitIR(op, a, b, c);
         pushReg(RAX);
     } else if (op == iSwap) {
-        popReg(RAX);
-        popReg(RCX);
-        pushReg(RAX);
-        pushReg(RCX);
+        popReg(RAX);   popReg(RCX);
+        pushReg(RAX);  pushReg(RCX);
     } else if (op == iCall) {
         for (int k = b - 1; k >= 0; k--) { popReg(argRegs[k]); }  // arguments, last one first
         emitIR(op, a, b, c);
