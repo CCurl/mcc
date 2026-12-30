@@ -7,7 +7,8 @@ A small, self-hosting compiler for a subset of C. It reads one C file and writes
 |------|---------|
 | `mcc.c` | the compiler |
 | `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
-| `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes for gcc |
+| `asm-grn.c` | generates the assembly output from the IR. Change this for other targets. |
+| `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
 | `LICENSE` | MIT license |
@@ -82,8 +83,11 @@ Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Cal
 - **Expressions:** `+ - * / %`, `& | ^ ~ << >>`, `== != < > <= >=`, `&& ||` (short circuit),
   `!`, unary `-`, `?:`, `=`, `+=`, `-=`, prefix/postfix `++`/`--`, `* &`, `[]`, calls, casts,
   `sizeof(type)`, integer/char/string literals (`\n \t \r \0` and escaped characters).
-- **Preprocessor:** `#include "file"` is followed; the name is relative to the current folder (there
-  is no include path). Every other `#` line is ignored.
+- **Preprocessor:**
+  - `#include "file"`. The file name is relative to the current folder.
+  - `#define NAME <intval>`. `<intval>` must be a decimal. No value becomes 0.
+  - `#ifndef NAME`. One level deep only.
+  - Every other `#` line is ignored.
 
 Not supported: `struct`, `union`, `switch`, `do`, `typedef`, `unsigned`, `float`/`double`,
 function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,

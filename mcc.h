@@ -4,6 +4,9 @@
 //
 // The supported C subset is documented in README.md.
 
+#ifndef __MCC_H__
+#define __MCC_H__
+
 // ---- libc (declared by hand: mcc has no system headers; runtime.c provides these) ----
 int printf(char *fmt, ...);
 int dprintf(int fd, char *fmt, ...);
@@ -144,7 +147,7 @@ int  isDigit(int c);
 char *readFile(char *name);
 int  addSym(char *name, int kind, int type, int val);
 int  lookup(char *name);
-void initSyms();
+void initSymbols();
 void directive();
 int  esc(int c);
 int  two(int c, int d, int t);
@@ -187,3 +190,7 @@ void enumDecl();
 void funcDecl(char *nm, int rt);
 void topLevel();
 void compileFile(char *path);
+void asmStart();
+void asmEnd();
+
+#endif // __MCC_H__

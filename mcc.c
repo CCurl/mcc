@@ -10,6 +10,7 @@
 
 #include "mcc.h"
 #include "runtime.c"
+#include "asm-gen.c"
 
 // ---------------------------------------------------------------- utilities
 void fatal(char *msg) {
@@ -30,6 +31,7 @@ int BTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
 int isAlpha(int c) { return BTWi(c, 'a', 'z') || BTWi(c, 'A', 'Z') || (c == '_'); }
 int isDigit(int c) { return BTWi(c, '0', '9'); }
 void skipLine() { while (*src && (*src != '\n')) { src++; } }
+char *skipWS(char *cp) { while (*cp && (*cp < 33) && (*cp != '\n')) { cp++; } return cp; }
 
 char *readFile(char *name) {
     int fd = open(name, O_RDONLY, 0);
@@ -69,7 +71,7 @@ int lookup(char *name) {
     return -1;
 }
 
-void initSyms() {
+void initSymbols() {
     regName[0] = "rax";     regName[1] = "rcx";     regName[2] = "rdx";     regName[3] = "rbx";
     regName[4] = "rsp";     regName[5] = "rbp";     regName[6] = "rsi";     regName[7] = "rdi";
     regName[8] = "r8";      regName[9] = "r9";      regName[10] = "r10";    regName[11] = "r11";
@@ -95,21 +97,54 @@ void initSyms() {
 }
 
 // ---------------------------------------------------------------- lexer
-// '#include "file"' is supported; every other directive is ignored.
-// The file name is relative to the current folder.
-void directive() {
-    char name[256];
-    int n = 0;
-    src++;
-    if (strncmp(src, "include \"", 9) == 0) {
-        src += 9;
-        while (*src && (*src != '"')) { name[n++] = *src++; } src++;
-        name[n] = 0;
+void includeFile(char *ln, char *buf, int n) {
+    if (strncmp(ln, "include \"", 9) != 0) { return; }
+    ln += 9;
+    while (*ln && (*ln != '"')) { buf[n++] = *ln++; }
+    buf[n] = 0;
+    if (incDepth >= INC_DEPTH_MAX) { fatal("includes nested too deeply"); }
+    incStack[incDepth++] = src;
+    src = readFile(buf);
+}
+
+void doDefine(char *ln, char *buf, int n) {
+    if (strncmp(ln, "define ", 7) != 0) { return; }
+    ln = skipWS(ln + 7);
+    while (*ln && (*ln > 32)) { buf[n++] = *ln++; } // name
+    buf[n] = 0;
+    ln = skipWS(ln);
+    n = 0;
+    char val[32];
+    while (*ln && (*ln > 32)) { val[n++] = *ln++; } // value
+    val[n] = 0;
+    int intVal = 0, i = 0;
+    while (BTWi(val[i], '0', '9')) {
+        intVal = (intVal * 10) + val[i++]-'0';
+    }
+    addSym(buf, sEnum, tInt, intVal);
+}
+
+void doIfNDef(char *ln, char *symName, int n) {
+    if (strncmp(ln, "ifndef ", 7) != 0) { return; }
+    ln = skipWS(ln + 7);
+    while (*ln && (*ln > 32)) { symName[n++] = *ln++; }
+    symName[n] = 0;
+    if (lookup(symName) < 0) { return; } // Symbol is not defined
+    while (*src) {
+        ln = ++src;
         skipLine();
-        if (incDepth >= INC_DEPTH_MAX) { fatal("includes nested too deeply"); }
-        incStack[incDepth++] = src;
-        src = readFile(name);
-    } else { skipLine(); }
+        if (*ln == '#') {
+            if (strncmp(ln+1, "endif", 5) == 0) { break; }
+        }
+    }
+}
+
+void directive() {
+    char buf[256], *ln = src+1;
+    skipLine();
+    includeFile(ln, buf, 0);
+    doDefine(ln, buf, 0);
+    doIfNDef(ln, buf, 0);
 }
 
 int esc(int c) {
@@ -215,145 +250,10 @@ void emitIR(int op, long a, long b, long c) {
     setIR(irLen++, op, a, b, c);
 }
 
-void ins(char *s) { printf("\t%s\n", s); }
-char *rn(int r) { return regName[r]; }
-char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
-char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
-
-char *aluName(int op) {
-    if (op == '+') { return "add"; }
-    if (op == '-') { return "sub"; }
-    if (op == '&') { return "and"; }
-    if (op == '|') { return "or"; }
-    return "xor";
-}
-
-char *cmpName(int op) {                          // condition suffix for setcc
-    if (op == '<') { return "l"; }
-    if (op == '>') { return "g"; }
-    if (op == kLe) { return "le"; }
-    if (op == kGe) { return "ge"; }
-    if (op == kEq) { return "e"; }
-    return "ne";
-}
-
-char *jccName(int op, int onTrue) {              // condition suffix for jcc; the inverse when !onTrue
-    if (op == '<') { return onTrue ? "l" : "ge"; }
-    if (op == '>') { return onTrue ? "g" : "le"; }
-    if (op == kLe) { return onTrue ? "le" : "g"; }
-    if (op == kGe) { return onTrue ? "ge" : "l"; }
-    if (op == kEq) { return onTrue ? "e" : "ne"; }
-    return onTrue ? "ne" : "e";
-}
-
-int invertCmp(int op) {                          // the comparison that holds when op does not
-    if (op == '<') { return kGe; }
-    if (op == '>') { return kLe; }
-    if (op == kLe) { return '>'; }
-    if (op == kGe) { return '<'; }
-    if (op == kEq) { return kNe; }
-    return kEq;
-}
-
-void signExt(int t) {                            // sign-extend rax from type t (only char and int need it)
-    if (t == tChar) { ins("movsx rax,al"); }
-    else if (t == tInt) { ins("movsxd rax,eax"); }
-}
-
-// rax = left, rcx = right; leaves left <op> right in rax
-void emitBin(int op) {
-    if (op == '*') { ins("imul rax,rcx"); }
-    else if (op == '/' || op == '%') {
-        ins("cqo");
-        ins("idiv rcx");
-        if (op == '%') ins("mov rax,rdx");
-    }
-    else if (op == kShl) { ins("shl rax,cl"); }
-    else if (op == kShr) { ins("sar rax,cl"); }
-    else if (op == '+' || op == '-' || op == '&' || op == '|' || op == '^') {
-        printf("\t%s rax,rcx\n", aluName(op));
-    } else {
-        printf("\tcmp rax,rcx\n\tset%s al\n", cmpName(op));
-        ins("movzx rax,al");
-    }
-}
-
-// The arguments are already in their registers. No libc or SSE is used, so rsp is not aligned. Result in rax.
-void emitCall(int id, int rt) {
-    ins("xor eax,eax");                          // al = 0 for variadic callees
-    printf("\tcall _%s\n", symName[id]);
-    signExt(rt);
-}
-
-// prints one IR op; the pushes and pops are already explicit iPushReg/iPopReg ops
-void emitOp(int op, long a, long b, long c) {
-    int s = sizeOf(a);
-    if (op == iPushLit) { printf("\tpush %ld\n", a); }
-    else if (op == iMovALit) { printf("\tmov %s,%ld\n", rn(a), b); }
-    else if (op == iMovAB) { printf("\tmov %s,%s\n", rn(a), rn(b)); }
-    else if (op == iSubRsp) { printf("\tsub rsp,%ld\n", a); }
-    else if (op == iPushTop) { printf("\tpush qword [rsp]\n"); }
-    else if (op == iPushReg) { printf("\tpush %s\n", rn(a)); }
-    else if (op == iPopReg) { printf("\tpop %s\n", rn(a)); }
-    else if (op == iAddrLocal) { printf("\tlea rax,[rbp%ld]\n", a); }
-    else if (op == iAddrGlobal) { printf("\tlea rax,[_%s]\n", symName[a]); }
-    else if (op == iAddrStr) { printf("\tlea rax,[L%ld]\n", a); }
-    else if (op == iPushLocal) { printf("\t%s rax,%s [rbp%ld]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), a); }
-    else if (op == iLoadGlobal) { printf("\t%s rax,%s [_%s]\n", loadOp(sizeOf(b)), sizeName(sizeOf(b)), symName[a]); }
-    else if (op == iIncGlobal) {
-        int t = c / 4, mode = c % 4, gs = sizeOf(t);
-        if (mode == 2) { printf("\t%s rdx,%s [_%s]\n", loadOp(gs), sizeName(gs), symName[a]); }
-        if (b == 1) { printf("\tinc %s [_%s]\n", sizeName(gs), symName[a]); }
-        else if (b == -1) { printf("\tdec %s [_%s]\n", sizeName(gs), symName[a]); }
-        else { printf("\tadd %s [_%s],%ld\n", sizeName(gs), symName[a], b); }
-        if (mode == 1) { printf("\t%s rax,%s [_%s]\n", loadOp(gs), sizeName(gs), symName[a]); }
-    }
-    else if (op == iJcc) { printf("\tcmp rax,rcx\n\tj%s L%ld\n", jccName(b, c), a); }
-    else if (op == iJccLit) { printf("\tcmp rax,%ld\n\tj%s L%ld\n", b, jccName(c, 1), a); }
-    else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
-    else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
-    else if (op == iBin) { emitBin(a); }
-    else if (op == iNeg) { ins("neg rax"); }
-    else if (op == iNot) { ins("not rax"); }
-    else if (op == iSext) { signExt(a); }
-    else if (op == iLabel) { printf("L%ld:\n", a); }
-    else if (op == iJump) { printf("\tjmp L%ld\n", a); }
-    else if (op == iJz) { printf("\ttest %s,%s\n\tje L%ld\n", rn(b), rn(b), a); }
-    else if (op == iJnz) { printf("\ttest %s,%s\n\tjne L%ld\n", rn(b), rn(b), a); }
-    else if (op == iCall) { emitCall(a, c); }
-    else if (op == iRet) { ins("ret"); }
-    else if (op == iParam) { printf("\tmov qword [rbp%ld],%s\n", a, rn(argRegs[b])); }
-    else if (op == iSaveReg) { printf("\tmov qword [rbp%ld],%s\n", b, rn(a)); }
-    else if (op == iRestoreReg) { printf("\tmov %s,qword [rbp%ld]\n", rn(a), b); }
-    else if (op == iIncReg) {
-        int t = c / 4, mode = c % 4;
-        if (mode == 2) { printf("\tpush %s\n", rn(a)); }
-        if (b == 1) { printf("\tinc %s\n", rn(a)); }
-        else if (b == -1) { printf("\tdec %s\n", rn(a)); }
-        else { printf("\tadd %s,%ld\n", rn(a), b); }
-        if (t == tChar) { printf("\tmovsx %s,%s\n", rn(a), regName8[a]); }
-        else if (t == tInt) { printf("\tmovsxd %s,%s\n", rn(a), regName32[a]); }
-        if (mode == 1) { printf("\tpush %s\n", rn(a)); }
-    }
-    else if (op == iIncLocal) {
-        int t = c / 4, mode = c % 4, ls = sizeOf(t);
-        if (mode == 2) { printf("\t%s rdx,%s [rbp%ld]\n", loadOp(ls), sizeName(ls), a); }
-        if (b == 1) { printf("\tinc %s [rbp%ld]\n", sizeName(ls), a); }
-        else if (b == -1) { printf("\tdec %s [rbp%ld]\n", sizeName(ls), a); }
-        else { printf("\tadd %s [rbp%ld],%ld\n", sizeName(ls), a, b); }
-        if (mode == 1) { printf("\t%s rax,%s [rbp%ld]\n", loadOp(ls), sizeName(ls), a); }
-    }
-    else if (op == iIncMem) {
-        if (c == 2) { printf("\t%s rdx,%s [rax]\n", loadOp(s), sizeName(s)); }
-        if (b == 1) { printf("\tinc %s [rax]\n", sizeName(s)); }
-        else if (b == -1) { printf("\tdec %s [rax]\n", sizeName(s)); }
-        else { printf("\tadd %s [rax],%ld\n", sizeName(s), b); }
-        if (c == 1) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
-    } else if (op == iNoop) {}
-}
-
 void popReg(int r) { emitIR(iPopReg, r, 0, 0); }
 void pushReg(int r) { emitIR(iPushReg, r, 0, 0); }
+void ins(char *s) { printf("\t%s\n", s); }
+char *rn(int r) { return regName[r]; }
 
 void unaryOp(int op, long a, long b, long c) {
     popReg(RAX);
@@ -410,11 +310,14 @@ void emit(int op, long a, long b, long c) {
     } else emitIR(op, a, b, c);
 }
 
-// string data is placed at the end of the function with postpone, like the rest of its data
-void emitString(long label, long off, long len) {
-    printf("postpone { L%ld: db ", label);
-    for (long k = 0; k < len; k++) { printf("%d,", strPool[off + k]); }
-    printf("0 }\n");
+// -------------------------------------------------------------------------------- optimizer
+int invertCmp(int op) {    // the comparison that holds when op does not
+    if (op == '<') { return kGe; }
+    if (op == '>') { return kLe; }
+    if (op == kLe) { return '>'; }
+    if (op == kGe) { return '<'; }
+    if (op == kEq) { return kNe; }
+    return kEq;
 }
 
 // a <op> b, computed the same way emitBin computes it at runtime
@@ -1242,30 +1145,17 @@ void compileFile(char *path) {
     while (tok != kEof) { topLevel(); }
 }
 
-void createAsmHeader() {
-    printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
-    printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
-    printf("if used _syscall\n");
-    printf("_syscall:\n\tmov rax,rdi\n\tmov rdi,rsi\n\tmov rsi,rdx\n\tmov rdx,rcx\n");
-    printf("\tsyscall\n\tret\n");
-    printf("end if\n");
-    addSym("syscall", sFunc, tLong, 0);
-}
-
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
 int main(int argc, char **argv) {
     if (argc < 2) {
-        dprintf(2, "mcc version 2026.12.29\n");
+        dprintf(2, "mcc version 2026.12.30\n");
         dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file && chmod +x file\n");
         return 1;
     }
-    initSyms();
+    initSymbols();
     initIrNames();
-    createAsmHeader();
+    asmStart();
     compileFile(argv[1]);
-    printf("postpone { segment readable writeable }\n");
-    for (int i = 0; i < nsym; i++) {
-        if (symKind[i] == sGlobal) { printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]); }
-    }
+    asmEnd();
     return 0;
 }
