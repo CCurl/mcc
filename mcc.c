@@ -13,10 +13,14 @@
 #include "asm-gen.c"
 
 // ---------------------------------------------------------------- utilities
-void fatal(char *msg) {
-    dprintf(2, "mcc: line %d: %s\n", line, msg);
-    exit(1);
-}
+void fatal(char *msg) { dprintf(2, "mcc: line %d: %s\n", line, msg); exit(1); }
+void nextExpect(int t) { next(); expect(t); }
+int BTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
+int isAlpha(int c) { return BTWi(c|32, 'a', 'z') || (c == '_'); }
+int isDigit(int c) { return BTWi(c, '0', '9'); }
+void skipLine() { while (*src && (*src != '\n')) { src++; } }
+char *skipWS(char *cp) { while (*cp && (*cp < 33) && (*cp != '\n')) { cp++; } return cp; }
+char *collectWord(char *s, char *d) { while (*s > 32) { *d++ = *s++; } *d = 0; return s; }
 
 void expect(int t) {
     if (tok != t) {
@@ -25,13 +29,6 @@ void expect(int t) {
     }
     next();
 }
-
-void nextExpect(int t) { next(); expect(t); }
-int BTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
-int isAlpha(int c) { return BTWi(c, 'a', 'z') || BTWi(c, 'A', 'Z') || (c == '_'); }
-int isDigit(int c) { return BTWi(c, '0', '9'); }
-void skipLine() { while (*src && (*src != '\n')) { src++; } }
-char *skipWS(char *cp) { while (*cp && (*cp < 33) && (*cp != '\n')) { cp++; } return cp; }
 
 char *readFile(char *name) {
     int fd = open(name, O_RDONLY, 0);
@@ -107,16 +104,12 @@ void includeFile(char *ln, char *buf, int n) {
     src = readFile(buf);
 }
 
-void doDefine(char *ln, char *buf, int n) {
+void doDefine(char *ln, char *buf) {
     if (strncmp(ln, "define ", 7) != 0) { return; }
-    ln = skipWS(ln + 7);
-    while (*ln > 32) { buf[n++] = *ln++; } // name
-    buf[n] = 0;
-    ln = skipWS(ln);
-    n = 0;
     char val[32];
-    while (*ln > 32) { val[n++] = *ln++; } // value
-    val[n] = 0;
+    ln = collectWord(ln+7, buf); // name
+    ln = skipWS(ln);
+    ln = collectWord(ln, val);   // value
     int intVal = 0, i = 0;
     while (BTWi(val[i], '0', '9')) {
         intVal = (intVal * 10) + val[i++]-'0';
@@ -124,11 +117,9 @@ void doDefine(char *ln, char *buf, int n) {
     addSym(buf, sEnum, tInt, intVal);
 }
 
-void doIfNDef(char *ln, char *symName, int n) {
+void doIfNDef(char *ln, char *symName) {
     if (strncmp(ln, "ifndef ", 7) != 0) { return; }
-    ln = skipWS(ln + 7);
-    while (*ln > 32) { symName[n++] = *ln++; }
-    symName[n] = 0;
+    ln = collectWord(ln+7, symName);
     if (lookup(symName) < 0) { return; } // Symbol is not defined
     while (*src) {
         ln = ++src;
@@ -141,8 +132,8 @@ void directive() {
     char buf[256], *ln = src+1;
     skipLine();
     includeFile(ln, buf, 0);
-    doDefine(ln, buf, 0);
-    doIfNDef(ln, buf, 0);
+    doDefine(ln, buf);
+    doIfNDef(ln, buf);
 }
 
 int esc(int c) {
