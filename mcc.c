@@ -110,12 +110,12 @@ void includeFile(char *ln, char *buf, int n) {
 void doDefine(char *ln, char *buf, int n) {
     if (strncmp(ln, "define ", 7) != 0) { return; }
     ln = skipWS(ln + 7);
-    while (*ln && (*ln > 32)) { buf[n++] = *ln++; } // name
+    while (*ln > 32) { buf[n++] = *ln++; } // name
     buf[n] = 0;
     ln = skipWS(ln);
     n = 0;
     char val[32];
-    while (*ln && (*ln > 32)) { val[n++] = *ln++; } // value
+    while (*ln > 32) { val[n++] = *ln++; } // value
     val[n] = 0;
     int intVal = 0, i = 0;
     while (BTWi(val[i], '0', '9')) {
@@ -127,15 +127,13 @@ void doDefine(char *ln, char *buf, int n) {
 void doIfNDef(char *ln, char *symName, int n) {
     if (strncmp(ln, "ifndef ", 7) != 0) { return; }
     ln = skipWS(ln + 7);
-    while (*ln && (*ln > 32)) { symName[n++] = *ln++; }
+    while (*ln > 32) { symName[n++] = *ln++; }
     symName[n] = 0;
     if (lookup(symName) < 0) { return; } // Symbol is not defined
     while (*src) {
         ln = ++src;
         skipLine();
-        if (*ln == '#') {
-            if (strncmp(ln+1, "endif", 5) == 0) { break; }
-        }
+        if ((*ln == '#') && (strncmp(ln+1, "endif", 5) == 0)) { break; }
     }
 }
 
