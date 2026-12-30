@@ -2,6 +2,9 @@
 
 #include "mcc.h"
 
+char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
+char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
+
 void asmStart() {
     printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
     printf("start:\n\tmov rdi,[rsp]\n\tlea rsi,[rsp+8]\n\tcall _main\n\tmov rdi,rax\n\tcall _exit\n");
@@ -18,8 +21,6 @@ void asmEnd() {
         if (symKind[i] == sGlobal) { printf("postpone { align 8\n_%s rb %d }\n", symName[i], symVal[i]); }
     }
 }
-char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
-char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
 
 char *aluName(int op) {
     if (op == '+') { return "add"; }
