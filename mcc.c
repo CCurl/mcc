@@ -18,7 +18,7 @@ void nextExpect(int t) { next(); expect(t); }
 int BTWi(int n, int l, int h) { return ((l <= n) && (n <= h)); }
 int isAlpha(int c) { return BTWi(c|32, 'a', 'z') || (c == '_'); }
 int isDigit(int c) { return BTWi(c, '0', '9'); }
-void skipLine() { while (*src && (*src != '\n')) { src++; } }
+void skipLine(int cnt) { while (*src && (*src != '\n')) { src++; } line += cnt; }
 char *skipWS(char *cp) { while (*cp && (*cp < 33) && (*cp != '\n')) { cp++; } return cp; }
 char *collectWord(char *s, char *d) { while (*s > 32) { *d++ = *s++; } *d = 0; return s; }
 
@@ -63,7 +63,7 @@ int addSym(char *name, int kind, int type, int val) {
 
 int lookup(char *name) {
     for (int i = nsym - 1; i >= 0; i--) {
-        if (strcmp(symName[i], name) == 0) { return i; }
+        if (strEq(symName[i], name)) { return i; }
     }
     return -1;
 }
@@ -124,14 +124,14 @@ void doIfNDef(char *ln, char *symName) {
     if (lookup(symName) < 0) { return; } // Symbol is not defined
     while (*src) {     // Skip to the first #endif
         ln = ++src;
-        skipLine();
+        skipLine(1);
         if (strncmp(ln, "#endif", 6) == 0) { break; }
     }
 }
 
 void directive() {
     char buf[256], *ln = src+1;
-    skipLine();
+    skipLine(1);
     includeFile(ln, buf, 0);
     doDefine(ln, buf);
     doIfNDef(ln, buf);
@@ -160,7 +160,7 @@ void next() {
         c = *src;
         if (c == '\n') { line++; src++; }
         else if ((c == ' ') || (c == '\t') || (c == '\r')) { src++; }
-        else if ((c == '/') && (src[1] == '/')) { skipLine(); }
+        else if ((c == '/') && (src[1] == '/')) { skipLine(0); }
         else if (c == '#') { directive(); }
         else if ((c == 0) && (incDepth > 0)) { src = incStack[--incDepth]; }
         else break;
@@ -214,7 +214,7 @@ void next() {
         tok = kStr;
         return;
     }
-    if (c == '.' && src[1] == '.' && src[2] == '.') { src += 3; tok = kEllipsis; return; }
+    if ((c == '.') && (src[1] == '.') && (src[2] == '.')) { src += 3; tok = kEllipsis; return; }
     if (two('=', '=', kEq) || two('!', '=', kNe) || two('<', '=', kLe) || two('>', '=', kGe) ||
             two('&', '&', kAnd) || two('|', '|', kOr) || two('<', '<', kShl) || two('>', '>', kShr) ||
             two('+', '+', kInc) || two('-', '-', kDec) || two('+', '=', kAddEq) || two('-', '=', kSubEq))
@@ -223,13 +223,12 @@ void next() {
     src++;
 }
 
-// ---------------------------------------------------------------- intermediate representation
+// ------------------------------------------------------------ intermediate representation (IR)
 // The parser calls emit, which expands each op into register-level entries (see emit below) and
 // appends them to the IR. emitFunction then prints FASM for that function, so the IR is the only
 // thing that knows how the stack machine is laid out.
 // Every op works on the machine stack: operands are popped, the result is pushed. rax, rcx and
 // rdx are scratch registers, so values are never kept in them between ops.
-// ---- begin intermediate representation ----
 
 void setIR(int ir, int op, long a, long b, long c) {
     irOp[ir] = op; irA[ir] = a; irB[ir] = b; irC[ir] = c;
@@ -502,7 +501,6 @@ void emitFunction(int id) {
     printf("end if\n");
 }
 
-// ---- end intermediate representation ----
 // ---------------------------------------------------------------- types
 
 int sizeOf(int t) {
@@ -536,7 +534,7 @@ int stars(int t) {
 int labelFor(char *name, int define) {
     int i;
     for (i = 0; i < nLbls; i++) {
-        if (strcmp(lblNames + i * TOK_NAME_MAX, name) == 0) { break; }
+        if (strEq(lblNames + i * TOK_NAME_MAX, name)) { break; }
     }
     if (i == nLbls) {
         if (nLbls == LABEL_MAX) { fatal("too many goto labels in function"); }
@@ -555,7 +553,7 @@ int labelFor(char *name, int define) {
     return lblNum[i];
 }
 
-// ---------------------------------------------------------------- expressions
+// --------------------------------------------------------------------------------- expressions
 // Each expression leaves one value on the IR stack. If lv is set, the value is an lvalue and the
 // stack holds its address instead; rv() turns that into the value.
 // register parameters have no address: their values are read and written with push and pop.

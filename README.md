@@ -213,8 +213,8 @@ cd myprog              # runtime.c must be relative to the folder you compile fr
 mcc pgm.c > pgm.asm && fasm pgm.asm pgm && chmod +x pgm
 ```
 
-Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `clock_gettime`, `timer`, `strlen`, `strcmp`,
-`strncmp`, `strcpy`, `printf`, `dprintf`. Also provided, under their Linux names: the open flags
+Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `clock_gettime`, `strlen`, `strcmp`,
+`strncmp`, `strcpy`, `printf`, `dprintf`, `timer`, `strEq`. Also provided, under their Linux names: the open flags
 `O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`; the modes `S_IRUSR`, `S_IWUSR`, `S_IRGRP`,
 `S_IWGRP`, `S_IROTH`, `S_IWOTH`; `SEEK_SET`, `SEEK_END`; the clock `CLOCK_REALTIME`; and the syscall
 numbers `SYS_*`.
@@ -226,13 +226,14 @@ numbers `SYS_*`.
 - `clock_gettime(clk, ts)` is the Linux call with `ts` as `long ts[2]` instead of `struct timespec`:
   `ts[0]` is seconds and `ts[1]` is nanoseconds. Use `CLOCK_REALTIME` for `clk`. It returns 0 on
   success, or the negative error code from the kernel (not -1 with `errno`).
-- `timer()` returns the current `CLOCK_REALTIME` time in milliseconds as a `long`, built on
-  `clock_gettime`. It is defined outside the `__MCC__` block, so the gcc build also gets it, and
-  `bench.c` uses it for both compilers.
 - `printf` takes at most 5 arguments after the format and `dprintf` at most 4 (there are no
   `va_list`s: the arguments arrive in registers). Supported formats: `%d`, `%ld`, `%s`, `%c`, `%%`.
 - Output to fd 1 is buffered and flushed by `exit` (and when `main` returns). A crashing program
   loses its buffered output.
+- `timer()` returns the current `CLOCK_REALTIME` time in milliseconds as a `long`, built on
+  `clock_gettime`. It is defined outside the `__MCC__` block, so the gcc build also gets it.
+- `strEq(a, b)` returns 1 if `strcmp(a, b)` returns 0 (meaning they are equal). It is also defined
+  outside of the `__MCC__` block.
 - Runtime names (`putCh`, `outBuf`, ...) are visible to your program, so don't reuse them.
 
 ## How mcc works

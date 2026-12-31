@@ -144,3 +144,8 @@ long timer() {
     clock_gettime(CLOCK_REALTIME, ts);
     return ts[0] * 1000 + ts[1] / 1000000;
 }
+
+// returns 1 if strings are equal, 0 otherwise
+int strEq(char *a, char *b) {
+    return strcmp(a, b) == 0;
+}
