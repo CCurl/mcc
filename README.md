@@ -1,13 +1,13 @@
-# mcc - a minimalistic C compiler
+# mcc - a minimalistic self-hosting C compiler
 
 A small, self-hosting compiler for a subset of C. It reads one C file and writes
-[flat assembler](https://flatassembler.net/) (FASM) source for a standalone Linux x86-64 executable. There is no libc and no linker: the runtime is written in the same C subset and included by every program.
+[flat assembler](https://flatassembler.net/) (fasm) source for a standalone Linux x86-64 executable. There is no libc and no linker: the runtime is written in the same C subset and included by every program.
 
 | File | Purpose |
 |------|---------|
 | `mcc.c` | the compiler |
 | `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
-| `asm-grn.c` | generates the assembly output from the IR. Change this for other targets. |
+| `asm-gen.c` | generates the assembly output from the IR. Change this file for other targets. |
 | `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
@@ -53,19 +53,19 @@ When adding a test, run it under gcc first so the expected value is confirmed in
 
 ## Usage
 
-```
+```shell
 # prog.c starts with #include "runtime.c" (see Runtime below)
 # NOTE: fasm does not set the executable bit
 mcc prog.c > prog.asm && fasm prog.asm prog && chmod +x prog
 
-or
+# or
 
 make build SRC=prog
 
 ./prog
 ```
 
-The output is ordinary FASM source and worth reading. Locals are numeric offsets from `rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so FASM leaves out functions that nothing calls, including most of the runtime.
+The output is ordinary fasm source and worth reading. Locals are numeric offsets from `rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so fasm leaves out functions that are not called, including functions of the runtime.
 
 `mcc` supports the standard optional `argc` and `argv` parameters for main.
 
@@ -91,9 +91,9 @@ Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Cal
 
 Not supported: `struct`, `union`, `switch`, `do`, `typedef`, `unsigned`, `float`/`double`,
 function pointers, initialised globals, array initialisers, `sizeof(expr)`, the comma operator,
-compound assignment other than `+=` and `-=`, string concatenation, `#define`, `/* */` comments
-(use `//`), empty `for` clauses (`for (;;)`; write `while (1)`), and `(void)` parameter lists
-(write `()`).
+compound assignment other than `+=` and `-=`, `#define` other than the simple version,
+`/* */` comments (use `//`), empty `for` clauses (`for (;;)`; ues `while (1)`), and `(void)`
+parameter lists (use `()`).
 
 Other behaviours to know about:
 
@@ -180,12 +180,15 @@ Tokens:
 
 ```
 ID       ::= ( letter | "_" ) { letter | digit | "_" }                at most 63 characters
-NUM      ::= digit { digit }  |  "0x" hex-digit { hex-digit }
-CHAR     ::= "'" ( any character | "\" any character ) "'"           \n \t \r \0 have their usual
+NUM      ::= digit { digit } | "0x" hex-digit { hex-digit }
+CHAR     ::= "'" ( any character | "\" any character ) "'"            \n \t \r \0 have their usual
                                                                       meaning, "\c" is c otherwise
 STRING   ::= '"' { any character | "\" any character } '"'            at most 4095 characters
 comment  ::= "//" up to the end of the line
-directive::= "#include" '"' file '"'  |  "#" anything else, which is ignored
+directive::= include | define | ifndef
+include  ::= "#include" '"' file '"'
+define   ::= "#define" ID [ NUM ] (decimal numbers only)
+ifndef   ::= "#ifndef" ID
 ```
 
 The keywords are `if else while for return break continue goto int char long void enum sizeof`.
@@ -203,15 +206,7 @@ and do not share a namespace with variables.
 
 The runtime is in `runtime.c`. A program gets it with `#include "runtime.c"` at the top. The name is
 relative to the current folder (where you run `mcc`), and there is no include path, so `runtime.c`
-must be there. A program without the include fails in fasm with `undefined symbol '_exit'`.
-
-For example:
-```shell
-cp -u -p mcc ~/bin     # Assume ~/bin is on the PATH
-
-cd myprog              # runtime.c must be relative to the folder you compile from
-mcc pgm.c > pgm.asm && fasm pgm.asm pgm && chmod +x pgm
-```
+must be available. A program without the include fails in fasm with `undefined symbol '_exit'`.
 
 Provided: `read`, `write`, `open`, `close`, `lseek`, `exit`, `malloc`, `clock_gettime`, `strlen`, `strcmp`,
 `strncmp`, `strcpy`, `printf`, `dprintf`, `timer`, `strEq`. Also provided, under their Linux names: the open flags
@@ -226,21 +221,22 @@ numbers `SYS_*`.
 - `clock_gettime(clk, ts)` is the Linux call with `ts` as `long ts[2]` instead of `struct timespec`:
   `ts[0]` is seconds and `ts[1]` is nanoseconds. Use `CLOCK_REALTIME` for `clk`. It returns 0 on
   success, or the negative error code from the kernel (not -1 with `errno`).
-- `printf` takes at most 5 arguments after the format and `dprintf` at most 4 (there are no
-  `va_list`s: the arguments arrive in registers). Supported formats: `%d`, `%ld`, `%s`, `%c`, `%%`.
-- Output to fd 1 is buffered and flushed by `exit` (and when `main` returns). A crashing program
-  loses its buffered output.
-- `timer()` returns the current `CLOCK_REALTIME` time in milliseconds as a `long`, built on
-  `clock_gettime`. It is defined outside the `__MCC__` block, so the gcc build also gets it.
-- `strEq(a, b)` returns 1 if `strcmp(a, b)` returns 0 (meaning they are equal). It is also defined
-  outside of the `__MCC__` block.
+- `printf` takes at most 5 arguments after the format.
+- `dprintf` at most 4 (arg1 is the `fd`). `va_list`s: the arguments arrive in registers.
+  Supported formats: `%d`, `%x`, `%X`, `%s`, `%c`, `%%`.
+- Output to fd 1 (stdout) is buffered and flushed by `exit` (and when `main` returns).
+  A crashing program loses its buffered output.
+- Defined outside the `__MCC__` block (gcc builds also get these):
+  - `timer()` returns the current `CLOCK_REALTIME` time in milliseconds as a `long`.
+    It is built on `clock_gettime`. 
+  - `strEq(a, b)` returns 1 if `strcmp(a, b)` returns 0 (meaning they are equal).
 - Runtime names (`putCh`, `outBuf`, ...) are visible to your program, so don't reuse them.
 
 ## How mcc works
 
 - **Three stages, no AST.** The parser turns each function into a list of IR instructions
   (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass performs some simple
-  optimizations on the IR. The third pass walks the IR list and emits FASM code.
+  optimizations on the IR. The third pass walks the IR list and emits fasm code.
   The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
   the parser.
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions
@@ -263,7 +259,8 @@ numbers `SYS_*`.
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
   - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
   - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
-  - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other than `R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
+  - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other
+    than`R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
   - Code after an `iRet` or `iJump` is unreachable up to the next `iLabel`, so it becomes `iNoop`.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
   - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register directly (`test rbx,rbx`), with the move removed.
@@ -297,10 +294,10 @@ numbers `SYS_*`.
   popped back at the end of each scope.
 - **Strings.** Each function has its own string pool. The bytes are emitted with `postpone` inside
   the function's `if used` block.
-- **Output.** A function is wrapped in `if used _name`, which makes FASM drop it when nothing refers
-  to it (this is resolved over several assembler passes, so a chain of unused functions disappears
+- **Output.** Each Function is  wrapped in `if used _name`. This makes fasm drop it when it is not   
+  called (this is resolved over several assembler passes, so a chain of unused functions disappears
   entirely). Frame sizes are forward-referenced equates, and globals are placed at the end with
-  `postpone`. Jumps use FASM's automatic short/near selection.
-- **Executable layout.** One ELF segment is produced by FASM (`format ELF64 executable`); globals
+  `postpone`. Jumps use fasm's automatic short/near selection.
+- **Executable layout.** One ELF segment is produced by fasm (`format ELF64 executable`); globals
   go in a separate zero-filled writable segment that takes no file space. The entry point is a
   small stub that calls `main(argc, argv)` and passes the result to `exit`.
