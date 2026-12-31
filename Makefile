@@ -49,8 +49,8 @@ clean:
 bench: bench.c mcc
 	./mcc bench.c > bench.asm && fasm bench.asm bench && chmod +x bench
 
-build: ./mcc $(SRC).c
-	./mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
+build: $(SRC).c
+	mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
 
 bin: mcc
 	cp -u -p mcc ~/bin/
