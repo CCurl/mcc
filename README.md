@@ -249,7 +249,7 @@ numbers `SYS_*`.
   the same on a register parameter. The parser emits `iSubRsp`, `iSaveReg` and `iRestoreReg` for the
   frame, which set up and restore the callee-saved parameter registers. The optimiser creates
   `iIncLocal`, `iIncGlobal`, `iLoadGlobal`, `iJcc` (a compare and a conditional jump, with no 0/1
-  value) and `iJccLit` (the same with a literal, `cmp rax,imm`); these are marked `(optimizer)` in
+  value), `iJccLit` (the same with a literal, `cmp rax,imm`) and `iMulLit` (`imul rax,rax,imm`); these are marked `(optimizer)` in
   [mcc.h](/home/chris/code/mcc/mcc.h). Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
@@ -262,7 +262,7 @@ numbers `SYS_*`.
   - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
   - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
   - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other
-    than`R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
+    than `R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
   - Code after an `iRet` or `iJump` is unreachable up to the next `iLabel`, so it becomes `iNoop`.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
   - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register directly (`test rbx,rbx`), with the move removed.
@@ -274,6 +274,7 @@ numbers `SYS_*`.
   - `iIncMem` followed by `iPushReg` of the result (`rax`, or `rdx` for the old value) and then `iDrop` becomes an `iIncMem` that pushes nothing.
   - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes one `iJcc`, which emits `cmp` and a conditional jump. The 0/1 result is never built.
   - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the jump. This applies when the literal is in the range -2147483647..2147483647.
+  - An `iMovALit` into `rcx` followed by an `iBin` `*` becomes one `iMulLit`, which emits `imul rax,rax,imm`. The same literal range applies.
   - Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
   giving the rule and the IR index (for example `; push/pop ->noop at 12`). These comments are
   temporary and will be removed later.
