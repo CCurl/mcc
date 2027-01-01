@@ -104,7 +104,7 @@ Other behaviours to know about:
 - Functions must be declared (a prototype or a definition) before they are called; calling an
   undeclared function is an error. Declaring a function and never defining it is only reported by
   fasm when something calls it.
-- Limits: 2048 symbols (`SYM_MAX`) and 131072 bytes of symbol names, 4095 characters per string literal.
+- Limits: 2048 symbols (`SYM_MAX`) and 32768 bytes of symbol names, 4095 characters per string literal.
   Each function may have at most 16384 IR ops (`IR_MAX`); the string pool, the argument count and
   the number of symbols are also capped, and exceeding a limit is a compile error.
 - Locals are never reused between scopes, and the frame is sized for all of them.
