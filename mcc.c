@@ -48,10 +48,10 @@ char *readFile(char *name) {
 
 // ---------------------------------------------------------------- symbol table
 int addSym(char *name, int kind, int type, int val) {
-    if (nsym >= SYM_MAX || poolLen + strlen(name) + 1 >= POOL_MAX) { fatal("symbol table full"); }
-    strcpy(pool + poolLen, name);
-    symName[nsym] = pool + poolLen;
-    poolLen += strlen(name) + 1;
+    if (nsym >= SYM_MAX || symNamesLen + strlen(name) + 1 >= SYM_NAMES_MAX) { fatal("symbol table full"); }
+    strcpy(symNames + symNamesLen, name);
+    symName[nsym] = symNames + symNamesLen;
+    symNamesLen += strlen(name) + 1;
     symKind[nsym] = kind;
     symType[nsym] = type;
     symVal[nsym] = val;
