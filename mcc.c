@@ -47,6 +47,7 @@ char *readFile(char *name) {
     return buf;
 }
 
+// ---------------------------------------------------------------- symbol table
 int addSym(char *name, int kind, int type, int val) {
     if (nsym >= SYM_MAX || poolLen + strlen(name) + 1 >= POOL_MAX) { fatal("symbol table full"); }
     strcpy(pool + poolLen, name);
@@ -241,9 +242,52 @@ void emitIR(int op, long a, long b, long c) {
 
 void popReg(int r) { emitIR(iPopReg, r, 0, 0); }
 void pushReg(int r) { emitIR(iPushReg, r, 0, 0); }
-void ins(char *s) { printf("\t%s\n", s); }
-char *rn(int r) { return regName[r]; }
 
+int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no loop"
+
+// Returns the IR label for a goto label, creating it on first use, since a goto can precede its label.
+int labelFor(char *name, int define) {
+    int i;
+    for (i = 0; i < nLbls; i++) {
+        if (strEq(lblNames + i * TOK_NAME_MAX, name)) { break; }
+    }
+    if (i == nLbls) {
+        if (nLbls == LABEL_MAX) { fatal("too many goto labels in function"); }
+        strcpy(lblNames + i * TOK_NAME_MAX, name);
+        lblNum[i] = newLbl();
+        lblDefined[i] = 0;
+        nLbls++;
+    }
+    if (define) {
+        if (lblDefined[i]) {
+            dprintf(2, "mcc: line %d: duplicate label %s\n", line, name);
+            exit(1);
+        }
+        lblDefined[i] = 1;
+    }
+    return lblNum[i];
+}
+
+void initIrNames() {
+    irNames[iPushLit] = "iPushLit";          irNames[iPushReg] = "iPushReg";
+    irNames[iPopReg] = "iPopReg";            irNames[iAddrLocal] = "iAddrLocal";
+    irNames[iAddrGlobal] = "iAddrGlobal";    irNames[iAddrStr] = "iAddrStr";
+    irNames[iPushLocal] = "iPushLocal";      irNames[iMovALit] = "iMovALit";
+    irNames[iMovAB] = "iMovAB";              irNames[iLoad] = "iLoad";
+    irNames[iStore] = "iStore";              irNames[iPushTop] = "iPushTop";
+    irNames[iSwap] = "iSwap";                irNames[iDrop] = "iDrop";
+    irNames[iBin] = "iBin";                  irNames[iNeg] = "iNeg";
+    irNames[iNot] = "iNot";                  irNames[iSext] = "iSext";
+    irNames[iLabel] = "iLabel";              irNames[iJump] = "iJump";
+    irNames[iJz] = "iJz";                    irNames[iJnz] = "iJnz";
+    irNames[iCall] = "iCall";                irNames[iRet] = "iRet";
+    irNames[iParam] = "iParam";              irNames[iIncMem] = "iIncMem";
+    irNames[iNoop] = "iNoop";                irNames[iSubRsp] = "iSubRsp";
+    irNames[iSaveReg] = "iSaveReg";          irNames[iRestoreReg] = "iRestoreReg";
+    irNames[iIncReg] = "iIncReg";            irNames[iIncLocal] = "iIncLocal";
+    irNames[iLoadGlobal] = "iLoadGlobal";    irNames[iIncGlobal] = "iIncGlobal";
+    irNames[iJcc] = "iJcc";                  irNames[iJccLit] = "iJccLit";
+}
 void unaryOp(int op, long a, long b, long c) {
     popReg(RAX);
     emitIR(op, a, b, c);
@@ -300,34 +344,6 @@ int invertCmp(int op) {    // the comparison that holds when op does not
     if (op == kGe) { return '<'; }
     if (op == kEq) { return kNe; }
     return kEq;
-}
-
-// a <op> b, computed the same way emitBin computes it at runtime
-long foldBin(int op, long a, long b) {
-    if (op == '*')  { return a * b; }
-    if (op == '/')  { return a / b; }
-    if (op == '%')  { return a % b; }
-    if (op == kShl) { return a << b; }
-    if (op == kShr) { return a >> b; }
-    if (op == '+')  { return a + b; }
-    if (op == '-')  { return a - b; }
-    if (op == '&')  { return a & b; }
-    if (op == '|')  { return a | b; }
-    if (op == '^')  { return a ^ b; }
-    if (op == '<')  { return a < b; }
-    if (op == '>')  { return a > b; }
-    if (op == kLe)  { return a <= b; }
-    if (op == kGe)  { return a >= b; }
-    if (op == kEq)  { return a == b; }
-    return a != b;
-}
-
-// operands are ints, so the only folds that can go wrong are division by zero, out-of-range
-// shift counts, and a result that does not fit in an int (irA is an int)
-int canBeFolded(int op, long a, long b) {
-    if ((op == '/' || op == '%') && b == 0) { return 0; }
-    if ((op == kShl || op == kShr) && !BTWi(b, 0, 30)) { return 0; }
-    return BTWi(foldBin(op, a, b), -INT32_MAX, INT32_MAX);
 }
 
 // index of the first instruction at or after n that is not an iNoop (irLen if there is none)
@@ -461,46 +477,6 @@ int optimizeFunction() {
     return isOptimized;
 }
 
-void initIrNames() {
-    irNames[iPushLit] = "iPushLit";          irNames[iPushReg] = "iPushReg";
-    irNames[iPopReg] = "iPopReg";            irNames[iAddrLocal] = "iAddrLocal";
-    irNames[iAddrGlobal] = "iAddrGlobal";    irNames[iAddrStr] = "iAddrStr";
-    irNames[iPushLocal] = "iPushLocal";      irNames[iMovALit] = "iMovALit";
-    irNames[iMovAB] = "iMovAB";              irNames[iLoad] = "iLoad";
-    irNames[iStore] = "iStore";              irNames[iPushTop] = "iPushTop";
-    irNames[iSwap] = "iSwap";                irNames[iDrop] = "iDrop";
-    irNames[iBin] = "iBin";                  irNames[iNeg] = "iNeg";
-    irNames[iNot] = "iNot";                  irNames[iSext] = "iSext";
-    irNames[iLabel] = "iLabel";              irNames[iJump] = "iJump";
-    irNames[iJz] = "iJz";                    irNames[iJnz] = "iJnz";
-    irNames[iCall] = "iCall";                irNames[iRet] = "iRet";
-    irNames[iParam] = "iParam";              irNames[iIncMem] = "iIncMem";
-    irNames[iNoop] = "iNoop";                irNames[iSubRsp] = "iSubRsp";
-    irNames[iSaveReg] = "iSaveReg";          irNames[iRestoreReg] = "iRestoreReg";
-    irNames[iIncReg] = "iIncReg";            irNames[iIncLocal] = "iIncLocal";
-    irNames[iLoadGlobal] = "iLoadGlobal";    irNames[iIncGlobal] = "iIncGlobal";
-    irNames[iJcc] = "iJcc";                  irNames[iJccLit] = "iJccLit";
-}
-
-// Output IRs for analysis and debugging purposes
-void outputIRs(int id) {
-    printf("; _%s\n", symName[id], symName[id]);
-    for (int i = 0; i < irLen; i++) {
-        char *irName = irNames[irOp[i]];
-        printf("; %d: %s %d %d %d\n", i, irName, irA[i], irB[i], irC[i]);
-    }
-}
-
-void emitFunction(int id) {
-    outputIRs(id);
-    printf("if used _%s\n_%s:\n", symName[id], symName[id]);
-    for (int i = 0; i < irLen; i++) { emitOp(irOp[i], irA[i], irB[i], irC[i]); }
-    for (int i = 0; i < irLen; i++) {
-        if (irOp[i] == iAddrStr) { emitString(irA[i], irB[i], irC[i]); }
-    }
-    printf("end if\n");
-}
-
 // ---------------------------------------------------------------- types
 
 int sizeOf(int t) {
@@ -512,7 +488,6 @@ int sizeOf(int t) {
 }
 
 int isType(int t) { return t == kInt || t == kChar || t == kLong || t == kVoid; }
-int newLbl() { return ++labelCnt; }      // labels start at 1, so 0 can mean "no loop"
 
 int baseType() {
     int t = 0;
@@ -530,29 +505,6 @@ int stars(int t) {
     return t;
 }
 
-// Returns the IR label for a goto label, creating it on first use, since a goto can precede its label.
-int labelFor(char *name, int define) {
-    int i;
-    for (i = 0; i < nLbls; i++) {
-        if (strEq(lblNames + i * TOK_NAME_MAX, name)) { break; }
-    }
-    if (i == nLbls) {
-        if (nLbls == LABEL_MAX) { fatal("too many goto labels in function"); }
-        strcpy(lblNames + i * TOK_NAME_MAX, name);
-        lblNum[i] = newLbl();
-        lblDefined[i] = 0;
-        nLbls++;
-    }
-    if (define) {
-        if (lblDefined[i]) {
-            dprintf(2, "mcc: line %d: duplicate label %s\n", line, name);
-            exit(1);
-        }
-        lblDefined[i] = 1;
-    }
-    return lblNum[i];
-}
-
 // --------------------------------------------------------------------------------- expressions
 // Each expression leaves one value on the IR stack. If lv is set, the value is an lvalue and the
 // stack holds its address instead; rv() turns that into the value.
@@ -561,6 +513,34 @@ int labelFor(char *name, int define) {
 void exprRV() {  expr(); rv(); }
 void sExt(int t) { if ((t == tChar) || (t == tInt)) { emit(iSext, t, 0, 0); } }
 void pushRegVal(int r, int t) { pushReg(r); sExt(t); }
+
+// a <op> b, computed the same way emitBin computes it at runtime
+long foldBin(int op, long a, long b) {
+    if (op == '*')  { return a * b; }
+    if (op == '/')  { return a / b; }
+    if (op == '%')  { return a % b; }
+    if (op == kShl) { return a << b; }
+    if (op == kShr) { return a >> b; }
+    if (op == '+')  { return a + b; }
+    if (op == '-')  { return a - b; }
+    if (op == '&')  { return a & b; }
+    if (op == '|')  { return a | b; }
+    if (op == '^')  { return a ^ b; }
+    if (op == '<')  { return a < b; }
+    if (op == '>')  { return a > b; }
+    if (op == kLe)  { return a <= b; }
+    if (op == kGe)  { return a >= b; }
+    if (op == kEq)  { return a == b; }
+    return a != b;
+}
+
+// operands are ints, so the only folds that can go wrong are division by zero, out-of-range
+// shift counts, and a result that does not fit in an int (irA is an int)
+int canBeFolded(int op, long a, long b) {
+    if ((op == '/' || op == '%') && b == 0) { return 0; }
+    if ((op == kShl || op == kShr) && !BTWi(b, 0, 30)) { return 0; }
+    return BTWi(foldBin(op, a, b), -INT32_MAX, INT32_MAX);
+}
 
 int prec(int t) {
     if (t == kOr) { return 1; }
@@ -581,11 +561,6 @@ void storeReg(int r, int t) {
     sExt(t);
     emit(iPushTop, 0, 0, 0);
     popReg(r);
-}
-
-void emitRet() {
-    for (int k = 0; k < nSaved; k++) { emit(iRestoreReg, calleeRegs[k], savedOff[k], 0); }
-    emit(iRet, 0, 0, 0);
 }
 
 void rv() {
@@ -866,27 +841,17 @@ void expr() {
 }
 
 // ---------------------------------------------------------------- statements
+void emitRet() {
+    for (int k = 0; k < nSaved; k++) { emit(iRestoreReg, calleeRegs[k], savedOff[k], 0); }
+    emit(iRet, 0, 0, 0);
+}
+
 void condJump(int target) {
     expect('(');
     expr();
     expect(')');
     rv();
     emit(iJz, target, 0, 0);
-}
-
-// array dimension: an integer literal or an enum constant (consumes the token)
-int arrayDim() {
-    int n, id;
-    if (tok == kId) {
-        id = lookup(tokName);
-        if (id < 0 || symKind[id] != sEnum) fatal("array size must be a constant");
-        n = symVal[id];
-        next();
-    } else {
-        n = tokVal;
-        expect(kNum);
-    }
-    return n;
 }
 
 void localDecl() {
@@ -1015,6 +980,21 @@ void stmt() {
 }
 
 // ---------------------------------------------------------------- top level
+// array dimension: an integer literal or an enum constant (consumes the token)
+int arrayDim() {
+    int n, id;
+    if (tok == kId) {
+        id = lookup(tokName);
+        if (id < 0 || symKind[id] != sEnum) fatal("array size must be a constant");
+        n = symVal[id];
+        next();
+    } else {
+        n = tokVal;
+        expect(kNum);
+    }
+    return n;
+}
+
 void enumDecl() {
     int v = 0, id;
     nextExpect('{');

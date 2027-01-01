@@ -186,6 +186,7 @@ void condJump(int target);
 void localDecl();
 void compound();
 void stmt();
+int  arrayDim();
 void enumDecl();
 void funcDecl(char *nm, int rt);
 void topLevel();

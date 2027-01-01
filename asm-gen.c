@@ -2,6 +2,8 @@
 
 #include "mcc.h"
 
+void ins(char *s) { printf("\t%s\n", s); }
+char *rn(int r) { return regName[r]; }
 char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
 char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
 
@@ -150,4 +152,23 @@ void emitString(long label, long off, long len) {
     printf("postpone { L%ld: db ", label);
     for (long k = 0; k < len; k++) { printf("%d,", strPool[off + k]); }
     printf("0 }\n");
+}
+
+// Output IRs for analysis and debugging purposes
+void outputIRs(int id) {
+    printf("; _%s\n", symName[id], symName[id]);
+    for (int i = 0; i < irLen; i++) {
+        char *irName = irNames[irOp[i]];
+        printf("; %d: %s %d %d %d\n", i, irName, irA[i], irB[i], irC[i]);
+    }
+}
+
+void emitFunction(int id) {
+    outputIRs(id);
+    printf("if used _%s\n_%s:\n", symName[id], symName[id]);
+    for (int i = 0; i < irLen; i++) { emitOp(irOp[i], irA[i], irB[i], irC[i]); }
+    for (int i = 0; i < irLen; i++) {
+        if (irOp[i] == iAddrStr) { emitString(irA[i], irB[i], irC[i]); }
+    }
+    printf("end if\n");
 }
