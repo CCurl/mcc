@@ -298,7 +298,7 @@ void emit(int op, long a, long b, long c) {
     } else if (op == iAddrLocal || op == iAddrGlobal || op == iAddrStr) {
         emitIR(op, a, b, c); pushReg(RAX);
     } else if (op == iPushLocal) {
-        emitIR(op, a, b, c); pushReg(RAX);
+        emitIR(iPushLocal, a, b, c); pushReg(RAX);
     } else if (op == iLoad || op == iNeg || op == iNot || op == iSext) {
         unaryOp(op, a, b, c);
     } else if (op == iJz || op == iJnz) {
@@ -311,23 +311,23 @@ void emit(int op, long a, long b, long c) {
     } else if (op == iStore) {
         popReg(RAX);
         popReg(RDX);
-        emitIR(op, a, b, c);
+        emitIR(iStore, a, b, c);
         pushReg(RAX);
     } else if (op == iBin) {
         popReg(RCX);
         popReg(RAX);
-        emitIR(op, a, b, c);
+        emitIR(iBin, a, b, c);
         pushReg(RAX);
     } else if (op == iSwap) {
         popReg(RAX);   popReg(RCX);
         pushReg(RAX);  pushReg(RCX);
     } else if (op == iCall) {
         for (int k = b - 1; k >= 0; k--) { popReg(argRegs[k]); }  // arguments, last one first
-        emitIR(op, a, b, c);
+        emitIR(iCall, a, b, c);
         pushReg(RAX);
     } else if (op == iIncMem) {
         popReg(RAX);
-        emitIR(op, a, b, c);
+        emitIR(iIncMem, a, b, c);
         if (c == 1 || c == 2) pushReg(incResultReg(c));
     } else emitIR(op, a, b, c);
 }
