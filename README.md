@@ -86,6 +86,8 @@ Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Cal
 - **Preprocessor:**
   - `#include "file"`. The file name is relative to the current folder.
   - `#define NAME <intval>`. `<intval>` must be a decimal. No value becomes 0.
+    Note: a `#define` that follows a function definition is not visible after it, so using it as an
+    array size fails with "array size must be a constant". Put `#define` lines before the functions.
   - `#ifndef NAME`. One level deep only.
   - Every other `#` line is ignored.
 

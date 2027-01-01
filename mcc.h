@@ -128,6 +128,7 @@ enum {
     iIncGlobal,   // like iIncLocal, but for the global with symbol a (optimizer)
     iJcc,         // compare rax with rcx using cmp op b; jump to label a when the result is c (optimizer)
     iJccLit,      // compare rax with literal b; jump to label a when rax <op> b holds, op is c (optimizer)
+    iMulLit,      // rax = rax * literal b (optimizer)
     iNoop,        // no operation
 };
 enum {

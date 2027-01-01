@@ -105,6 +105,7 @@ void emitOp(int op, long a, long b, long c) {
     }
     else if (op == iJcc) { printf("\tcmp rax,rcx\n\tj%s L%ld\n", jccName(b, c), a); }
     else if (op == iJccLit) { printf("\tcmp rax,%ld\n\tj%s L%ld\n", b, jccName(c, 1), a); }
+    else if (op == iMulLit) { printf("\timul rax,rax,%ld\n", b); }
     else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
     else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
     else if (op == iBin) { emitBin(a); }
