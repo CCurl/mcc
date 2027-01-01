@@ -40,7 +40,7 @@ enum {
     INC_DEPTH_MAX = 8, TOK_NAME_MAX = 64, STR_BUF_MAX = 4096,
     SYM_NAMES_MAX = 32768, SYM_MAX = 2048, ARG_REGS_MAX = 6, REG_PARAMS_MAX = 3, REG_NAMES_MAX = 16,
     IR_MAX = 32768, IR_NAMES_MAX = 64, STR_POOL_MAX = 16384,
-    LABEL_MAX = 32, LABEL_NAMES_MAX = 256  // goto labels per function; LABEL_MAX * TOK_NAME_MAX
+    LABEL_MAX = 8, LABEL_NAMES_MAX = 512  // goto labels per function; LABEL_MAX * TOK_NAME_MAX
 };
 
 // ---- lexer state ----
