@@ -81,7 +81,7 @@ Calls to functions that are declared but never defined are reported by fasm (`un
 
 ## The C subset
 
-- **Types:** `int` (4 bytes), `char` (1, signed), `long` (8), `void`, pointers of any depth,
+- **Types:** `int` and `long` (8 bytes each), `char` (1, signed), `void`, pointers of any depth,
   one-dimensional arrays (globals and locals).
 - **Declarations:** global and local variables (locals may have initialisers, and several
   declarators per line), `enum { A, B = 5 }` constants, functions with up to 6 parameters,

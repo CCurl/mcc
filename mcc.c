@@ -76,10 +76,6 @@ void initSymbols() {
     regName8[4] = "spl";    regName8[5] = "bpl";    regName8[6] = "sil";    regName8[7] = "dil";
     regName8[8] = "r8b";    regName8[9] = "r9b";    regName8[10] = "r10b";  regName8[11] = "r11b";
     regName8[12] = "r12b";  regName8[13] = "r13b";  regName8[14] = "r14b";  regName8[15] = "r15b";
-    regName32[0] = "eax";   regName32[1] = "ecx";   regName32[2] = "edx";   regName32[3] = "ebx";
-    regName32[4] = "esp";   regName32[5] = "ebp";   regName32[6] = "esi";   regName32[7] = "edi";
-    regName32[8] = "r8d";   regName32[9] = "r9d";   regName32[10] = "r10d"; regName32[11] = "r11d";
-    regName32[12] = "r12d"; regName32[13] = "r13d"; regName32[14] = "r14d"; regName32[15] = "r15d";
     calleeRegs[0] = RBX;    calleeRegs[1] = R12;    calleeRegs[2] = R13;
     argRegs[0] = RDI;       argRegs[1] = RSI;       argRegs[2] = RDX;
     argRegs[3] = RCX;       argRegs[4] = R8;        argRegs[5] = R9;
@@ -336,10 +332,8 @@ void emit(int op, long a, long b, long c) {
 // ---------------------------------------------------------------- types
 
 int sizeOf(int t) {
-    if (t >= 8) { return 8; }
     if (t == tChar) { return 1; }
-    if (t == tInt) { return 4; }
-    if (t == tLong) { return 8; }
+    if (t == tInt || t == tLong || t >= 8) { return 8; }
     return 1;
 }
 
@@ -365,9 +359,9 @@ int stars(int t) {
 // Each expression leaves one value on the IR stack. If lv is set, the value is an lvalue and the
 // stack holds its address instead; rv() turns that into the value.
 // register parameters have no address: their values are read and written with push and pop.
-// char and int values are kept sign-extended, as iLoad does for memory.
+// char values are kept sign-extended, as iLoad does for memory. int is 64-bit, so it needs no extension.
 void exprRV() {  expr(); rv(); }
-void sExt(int t) { if ((t == tChar) || (t == tInt)) { emit(iSext, t, 0, 0); } }
+void sExt(int t) { if (t == tChar) { emit(iSext, t, 0, 0); } }
 void pushRegVal(int r, int t) { pushReg(r); sExt(t); }
 
 // a <op> b, computed the same way emitBin computes it at runtime
@@ -921,6 +915,7 @@ void funcDecl(char *nm, int rt) {
     emit(iPushLit, 0, 0, 0);               // falling off the end returns 0
     emitRet();
     irA[frame] = (locOff + 15) & ~15;
+    printf("; function _%s\n", symName[id], symName[id]);
     while (optimizeFunction() > 0) {}
     emitFunction(id);
     nsym = save;

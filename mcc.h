@@ -62,7 +62,6 @@ int argRegs[ARG_REGS_MAX];       // registers used for passing arguments
 int calleeRegs[REG_PARAMS_MAX];  // registers holding the first REG_PARAMS_MAX parameters
 char *regName[REG_NAMES_MAX];
 char *regName8[REG_NAMES_MAX];
-char *regName32[REG_NAMES_MAX];
 
 // ---- goto labels: per function, kept apart from the block-scoped symbol table ----
 char lblNames[LABEL_NAMES_MAX];  // LABEL_MAX names, TOK_NAME_MAX bytes each

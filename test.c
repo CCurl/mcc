@@ -90,7 +90,7 @@ void testLiterals() {
     check('\'', 39, "single quote");
     check('"', 34, "double quote");
     check(sizeof(char), 1, "sizeof char");
-    check(sizeof(int), 4, "sizeof int");
+    check(sizeof(int), 8, "sizeof int");
     check(sizeof(long), 8, "sizeof long");
     check(sizeof(char *), 8, "sizeof char *");
     check(sizeof(int **), 8, "sizeof int **");
@@ -221,7 +221,7 @@ void testFolding() {
     check(-5 % 2, -1, "fold negative %");
     check(7 >> 1, 3, "fold >> of odd");
     check(3 * 4 + 5 * 6, 42, "fold nested");
-    check(sizeof(int) * 4 + 1, 17, "fold sizeof");
+    check(sizeof(int) * 4 + 1, 33, "fold sizeof");
 }
 
 void testComparisons() {
@@ -677,7 +677,7 @@ void testRegParams() {
     check(regChar(200), -56, "char param sign-extends");
     check(regPost(5), 506, "post-increment value on reg param");
     check(regPre(5), 606, "pre-increment value on reg param");
-    check(regWrap(2147483647), 0 - 2147483647 - 1, "int param wraps");
+    check(regWrap(2147483647), 2147483648, "int param does not wrap at 32 bits");
     check(regCharDec(-128), 127, "char param wraps");
 }
 

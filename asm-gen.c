@@ -4,8 +4,8 @@
 
 void ins(char *s) { printf("\t%s\n", s); }
 char *rn(int r) { return regName[r]; }
-char *sizeName(int s) { return (s == 1) ? "byte"  : (s == 4) ? "dword"  : "qword"; }
-char *loadOp(int s)   { return (s == 1) ? "movsx" : (s == 4) ? "movsxd" : "mov"; }
+char *sizeName(int s) { return (s == 1) ? "byte"  : "qword"; }
+char *loadOp(int s)   { return (s == 1) ? "movsx" : "mov"; }
 
 void asmStart() {
     printf("format ELF64 executable 3\nentry start\nsegment readable executable\n");
@@ -50,9 +50,8 @@ char *jccName(int op, int onTrue) {              // condition suffix for jcc; th
     return onTrue ? "ne" : "e";
 }
 
-void signExt(int t) {                            // sign-extend rax from type t (only char and int need it)
+void signExt(int t) {                            // sign-extend rax from type t (only char needs it; int is 64-bit)
     if (t == tChar) { ins("movsx rax,al"); }
-    else if (t == tInt) { ins("movsxd rax,eax"); }
 }
 
 // rax = left, rcx = right; leaves left <op> right in rax
@@ -110,7 +109,7 @@ void emitOp(int op, long a, long b, long c) {
     }
     else if (op == iMulLit) { printf("\timul rax,rax,%ld\n", b); }
     else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
-    else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
+    else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
     else if (op == iBin) { emitBin(a); }
     else if (op == iNeg) { ins("neg rax"); }
     else if (op == iNot) { ins("not rax"); }
@@ -131,7 +130,6 @@ void emitOp(int op, long a, long b, long c) {
         else if (b == -1) { printf("\tdec %s\n", rn(a)); }
         else { printf("\tadd %s,%ld\n", rn(a), b); }
         if (t == tChar) { printf("\tmovsx %s,%s\n", rn(a), regName8[a]); }
-        else if (t == tInt) { printf("\tmovsxd %s,%s\n", rn(a), regName32[a]); }
         if (mode == 1) { printf("\tpush %s\n", rn(a)); }
     }
     else if (op == iIncLocal) {
@@ -172,7 +170,7 @@ void outputIRs(int id) {
 }
 
 void emitFunction(int id) {
-    outputIRs(id);
+    // outputIRs(id);
     printf("if used _%s\n_%s:\n", symName[id], symName[id]);
     for (int i = 0; i < irLen; i++) { emitOp(irOp[i], irA[i], irB[i], irC[i]); }
     for (int i = 0; i < irLen; i++) {
