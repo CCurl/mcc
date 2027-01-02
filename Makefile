@@ -2,7 +2,7 @@ all: mcc
 
 # stage0: mcc built by gcc; stage1: mcc compiled by stage0 and assembled by fasm (a libc-free
 # executable); stage2: mcc compiled by stage1.
-mcc0: mcc.c mcc.h runtime.c
+mcc0: mcc.c mcc.h runtime.c optimizer.c asm-gen.c
 	gcc -w -o $@ mcc.c
 
 mcc1.asm: mcc0
@@ -44,13 +44,13 @@ test: mcc
 	if [ $$fail -eq 0 ]; then echo "error reporting OK"; fi; exit $$fail
 
 clean:
-	rm -f mcc mcc0 mcc1 mcc1.asm mcc2.asm test.asm test_mcc t_err t_err.c t_err.txt t_small t_small.c t_small.asm bench
+	rm -f mcc mcc0 mcc1 test_mcc t_err t_err.c t_err.txt t_small t_small.c bench *.asm
 
 bench: bench.c mcc
 	./mcc bench.c > bench.asm && fasm bench.asm bench && chmod +x bench
 
-build: ./mcc $(SRC).c
-	./mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
+build: $(SRC).c
+	mcc $(SRC).c > $(SRC).asm && fasm $(SRC).asm $(SRC) && chmod +x $(SRC)
 
 bin: mcc
 	cp -u -p mcc ~/bin/
