@@ -8,6 +8,7 @@ A small, self-hosting compiler for a subset of C. It reads one C file and writes
 | `mcc.c` | the compiler |
 | `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
 | `asm-gen.c` | generates the assembly output from the IR. Change this file for other targets. |
+| `optimizer.c` | IR-to-IR optimizations, run on each function before `asm-gen.c` emits it |
 | `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
@@ -239,7 +240,7 @@ numbers `SYS_*`.
 
 - **Three stages, no AST.** The parser turns each function into a list of IR instructions
   (`irOp`, `irA`, `irB`, `irC` in [mcc.h](mcc.h)). A second pass performs some simple
-  optimizations on the IR. The third pass walks the IR list and emits fasm code.
+  optimizations on the IR (in [optimizer.c](optimizer.c)). The third pass walks the IR list and emits fasm code.
   The IR is in the `intermediate representation` section of [mcc.c](mcc.c), between the lexer and
   the parser.
 - **Stack-machine IR.** Each instruction pops its operands and pushes its result. The instructions

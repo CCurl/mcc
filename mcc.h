@@ -194,5 +194,9 @@ void topLevel();
 void compileFile(char *path);
 void asmStart();
 void asmEnd();
+int  BTWi(int n, int l, int h);
+void setIR(int ir, int op, long a, long b, long c);
+int  incResultReg(int c);
+int  optimizeFunction();
 
 #endif // __MCC_H__
