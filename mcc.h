@@ -7,20 +7,6 @@
 #ifndef __MCC_H__
 #define __MCC_H__
 
-// ---- libc (declared by hand: mcc has no system headers; runtime.c provides these) ----
-int printf(char *fmt, ...);
-int dprintf(int fd, char *fmt, ...);
-int open(char *path, int flags, int mode);
-int close(int fd);
-long read(int fd, void *buf, long n);
-long lseek(int fd, long off, int whence);
-void *malloc(long n);
-void exit(int code);
-long strlen(char *s);
-int strcmp(char *a, char *b);
-int strncmp(char *a, char *b, long n);
-char *strcpy(char *dst, char *src);
-
 // ---- tokens: single-character tokens are their own ASCII code ----
 enum {
     kEof = 128, kNum, kId, kStr,
@@ -140,63 +126,19 @@ char *irNames[IR_NAMES_MAX];
 char strPool[STR_POOL_MAX];   // string literals; iAddrStr refers to them
 int strPoolLen;
 
-// ---- functions ----
-void fatal(char *msg);
+// ---- function prototypes ----
 void expect(int t);
-int  isAlpha(int c);
-int  isDigit(int c);
-char *readFile(char *name);
+int  BTWi(int n, int l, int h);
 int  addSym(char *name, int kind, int type, int val);
-int  lookup(char *name);
-void initSymbols();
-void directive();
 int  esc(int c);
-int  two(int c, int d, int t);
 void next();
 int  sizeOf(int t);
-int  isType(int t);
-int  baseType();
-int  stars(int t);
-void emit(int op, long a, long b, long c);
-char *rn(int r);
-char *sizeName(int s);
-char *loadOp(int s);
-char *aluName(int op);
-char *cmpName(int op);
-void ins(char *s);
-void signExt(int t);
-void emitBin(int op);
-void emitCall(int id, int rt);
-void emitOp(int op, long a, long b, long c);
-void emitString(long label, long off, long len);
-void emitFunction(int id);
-int  prec(int t);
-int  labelAhead();
-int  labelFor(char *name, int define);
-void rv();
-void scaleTop(int sz);
-void arithOp(int op, int lt, int rt);
-void incDec(int op, int post);
-void call(int id);
-void primary();
-void postfixOps();
-void unary();
-void binary(int minPrec);
-void expr();
-void condJump(int target);
-void localDecl();
-void compound();
-void stmt();
-int  arrayDim();
-void enumDecl();
-void funcDecl(char *nm, int rt);
-void topLevel();
-void compileFile(char *path);
-void asmStart();
-void asmEnd();
-int  BTWi(int n, int l, int h);
 void setIR(int ir, int op, long a, long b, long c);
 int  incResultReg(int c);
-int  optimizeFunction();
+void rv();
+void unary();
+void expr();
+void stmt();
+int  arrayDim();
 
 #endif // __MCC_H__
