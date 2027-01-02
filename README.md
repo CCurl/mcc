@@ -258,7 +258,8 @@ numbers `SYS_*`.
   the same on a register parameter. The parser emits `iSubRsp`, `iSaveReg` and `iRestoreReg` for the
   frame, which set up and restore the callee-saved parameter registers. The optimiser creates
   `iIncLocal`, `iIncGlobal`, `iLoadGlobal`, `iJcc` (a compare and a conditional jump, with no 0/1
-  value), `iJccLit` (the same with a literal, `cmp rax,imm`) and `iMulLit` (`imul rax,rax,imm`); these are marked `(optimizer)` in
+  value), `iJccLit` (the same with a literal, `cmp rax,imm`, or `test rax,rax` for 0), `iMulLit`
+  (`imul rax,rax,imm`) and `iXor` (`xor reg,reg`); these are marked `(optimizer)` in
   [mcc.h](/home/chris/code/mcc/mcc.h). Operators follow
   C precedence (the parser's precedence climbing), and operands are pushed in source order, so
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
@@ -270,7 +271,9 @@ numbers `SYS_*`.
   these peephole rewrites on adjacent instructions:
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
   - `iPushReg R` followed by `iPopReg R2` (another register) becomes `iMovAB R2,R`.
-  - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`.
+  - `iPushLit v` followed by `iPopReg R` becomes `iMovALit R,v`. Any run of `iMovALit`, `iXor`,
+    `iRestoreReg` and `iNoop` between them is skipped, and the pop is rewritten to `iMovALit` with the literal.
+  - `iMovALit R,0` becomes `iXor R,R`, which zeroes the register.
   - `iPushReg R`, then any run of `iMovALit`, `iSaveReg` and `iRestoreReg` on registers other
     than `R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
   - Code after an `iRet` or `iJump` is unreachable up to the next `iLabel`, so it becomes `iNoop`.
@@ -282,8 +285,10 @@ numbers `SYS_*`.
   - `iAddrLocal` or `iAddrGlobal` followed by `iIncMem` becomes `iIncLocal` or `iIncGlobal`, which
     does `++`/`--` directly on the variable. A pushed result that is dropped is removed first.
   - `iIncReg` followed by `iDrop` becomes a `++`/`--` that pushes nothing.
+  - `xor rcx,rcx` followed by `iJcc` (a compare with rcx) becomes a compare with 0, emitted as
+    `test rax,rax`.
   - `iIncMem` followed by `iPushReg` of the result (`rax`, or `rdx` for the old value) and then `iDrop` becomes
-  an `iIncMem` that pushes nothing.
+    an `iIncMem` that pushes nothing.
   - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes one `iJcc`,
   which emits `cmp` and a conditional jump. The 0/1 result is never built.
   - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the jump.

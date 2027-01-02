@@ -281,7 +281,7 @@ void initIrNames() {
     irNames[iIncReg] = "iIncReg";            irNames[iIncLocal] = "iIncLocal";
     irNames[iLoadGlobal] = "iLoadGlobal";    irNames[iIncGlobal] = "iIncGlobal";
     irNames[iJcc] = "iJcc";                  irNames[iJccLit] = "iJccLit";
-    irNames[iMulLit] = "iMulLit";
+    irNames[iMulLit] = "iMulLit";            irNames[iXor] = "iXor";
 }
 void unaryOp(int op, long a, long b, long c) {
     popReg(RAX);
@@ -962,7 +962,7 @@ void compileFile(char *path) {
 // Output goes to stdout: FASM source for a standalone Linux x86-64 executable.
 int main(int argc, char **argv) {
     if (argc < 2) {
-        dprintf(2, "mcc version 2026.12.31\n");
+        dprintf(2, "mcc version 2027.01.01\n");
         dprintf(2, "usage: mcc file.c > file.asm && fasm file.asm file && chmod +x file\n");
         return 1;
     }

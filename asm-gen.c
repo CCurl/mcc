@@ -104,7 +104,10 @@ void emitOp(int op, long a, long b, long c) {
         if (mode == 1) { printf("\t%s rax,%s [_%s]\n", loadOp(gs), sizeName(gs), symName[a]); }
     }
     else if (op == iJcc) { printf("\tcmp rax,rcx\n\tj%s L%ld\n", jccName(b, c), a); }
-    else if (op == iJccLit) { printf("\tcmp rax,%ld\n\tj%s L%ld\n", b, jccName(c, 1), a); }
+    else if (op == iJccLit) {
+        if (b == 0) { printf("\ttest rax,rax\n\tj%s L%ld\n", jccName(c, 1), a); }
+        else { printf("\tcmp rax,%ld\n\tj%s L%ld\n", b, jccName(c, 1), a); }
+    }
     else if (op == iMulLit) { printf("\timul rax,rax,%ld\n", b); }
     else if (op == iLoad) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
     else if (op == iStore) { printf("\tmov %s [rdx],%s\n", sizeName(s), s == 1 ? "al" : s == 4 ? "eax" : "rax"); } else if (op == iDrop) { ins("add rsp,8"); }
@@ -145,7 +148,11 @@ void emitOp(int op, long a, long b, long c) {
         else if (b == -1) { printf("\tdec %s [rax]\n", sizeName(s)); }
         else { printf("\tadd %s [rax],%ld\n", sizeName(s), b); }
         if (c == 1) { printf("\t%s rax,%s [rax]\n", loadOp(s), sizeName(s)); }
-    } else if (op == iNoop) {}
+    }
+    else if (op == iXor) {
+        printf("\txor %s,%s\n", rn(a), rn(b));
+    }
+    else if (op == iNoop) {}
 }
 
 // string data is placed at the end of the function with postpone, like the rest of its data

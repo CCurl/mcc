@@ -104,8 +104,8 @@ enum {
     iIncMem,      // pop an address; add delta b to the value of type a stored there;
                   // c: 0 pushes nothing, 1 pushes the new value, 2 pushes the old value
     iSubRsp,      // subtract a from rsp (frame setup)
-    iSaveReg,     // store register a at rbp+b
-    iRestoreReg,  // load register a from rbp+b
+    iSaveReg,     // store register a at rbp+b or rbp-b
+    iRestoreReg,  // load register a from rbp+b or rbp-b
     iIncReg,      // add delta b to register a; c = type*4 + mode. After the add, the register is
                   // sign-extended from char or int (long and pointers are unchanged); mode 0 pushes
                   // nothing, 1 the new value, 2 the old
@@ -115,6 +115,7 @@ enum {
     iJcc,         // compare rax with rcx using cmp op b; jump to label a when the result is c (optimizer)
     iJccLit,      // compare rax with literal b; jump to label a when rax <op> b holds, op is c (optimizer)
     iMulLit,      // rax = rax * literal b (optimizer)
+    iXor,         // xor regA, regB (optimizer)
     iNoop,        // no operation
 };
 enum {
