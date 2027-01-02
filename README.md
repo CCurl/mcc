@@ -1,15 +1,17 @@
 # mcc - a minimalistic self-hosting C compiler
 
 A small, self-hosting compiler for a subset of C. It reads one C file and writes
-[flat assembler](https://flatassembler.net/) (fasm) source for a standalone Linux x86-64 executable. There is no libc and no linker: the runtime is written in the same C subset and included by every program.
+[flat assembler](https://flatassembler.net/) (fasm) source to stdout, for a standalone
+Linux x86-64 executable. There is no libc and no linker: the runtime is written in the
+same C subset and included by every program.
 
 | File | Purpose |
 |------|---------|
-| `mcc.c` | the compiler |
-| `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
-| `asm-gen.c` | generates the assembly output from the IR. Change this file for other targets. |
-| `optimizer.c` | IR-to-IR optimizations, run on each function before `asm-gen.c` emits it |
+| `mcc.c` | the parser / compiler |
 | `mcc.h` | declarations: tokens, types, compiler state, prototypes, libc prototypes |
+| `optimizer.c` | IR-to-IR optimizations, run on each function before `asm-gen.c` emits it |
+| `asm-gen.c` | generates the assembly output from the IR. Change this file for other targets. |
+| `runtime.c` | the runtime (`printf`, `malloc`, syscalls, ...), included by programs |
 | `test.c` | unit tests, written in the mcc subset and compiled by mcc itself |
 | `Makefile` | bootstrap, self-hosting check and tests |
 | `LICENSE` | MIT license |
@@ -42,8 +44,9 @@ Bootstrap stages:
 
 1. the unit tests in `test.c` (about 380 checks: literals, operators, constant expressions,
    comparisons, `&&`/`||`, assignment, types, pointers, arrays, control flow, scopes, functions,
-   register parameters, globals, and the increment and compare-and-branch optimizations). The test program is built by `mcc` itself. It also compiles and passes with gcc
-   (`gcc -w -o t test.c`), which is how the expected values were validated;
+   register parameters, globals, and the increment and compare-and-branch optimizations). The test 
+   program is built by `mcc` itself. It also compiles and passes with gcc (`gcc -w -o t test.c`),
+   which is how the expected values were validated;
 2. a check that a trivial program assembles to under 1000 bytes, i.e. that unused runtime
    functions are dropped;
 3. error reporting: bad programs must fail with exit status 1 and the right message.
@@ -66,11 +69,15 @@ make build SRC=prog
 ./prog
 ```
 
-The output is ordinary fasm source and worth reading. Locals are numeric offsets from `rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix, and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`, so fasm leaves out functions that are not called, including functions of the runtime.
+The output is ordinary fasm source and worth reading. Locals are numeric offsets from
+`rbp` (`[rbp-16]`), jump labels are `L12`, C functions and globals get a `_` prefix,
+and frame sizes are equates (`L68 = 48`). Every function is wrapped in `if used _name ... end if`,
+so fasm leaves out functions that are not called, including functions of the runtime.
 
 `mcc` supports the standard optional `argc` and `argv` parameters for main.
 
-Errors are reported as `mcc: line N: message` on stderr, with exit status 1. Calls to functions that are declared but never defined are reported by fasm (`undefined symbol`).
+Errors are reported as `mcc: line N: message` on stderr, with exit status 1.
+Calls to functions that are declared but never defined are reported by fasm (`undefined symbol`).
 
 ## The C subset
 
@@ -257,7 +264,8 @@ numbers `SYS_*`.
   `a + b * c` becomes `a`, `b`, `c`, multiply, add. `&&`/`||` short-circuit with `iJz`/`iJnz`.
 - **Lvalues.** The parser tracks whether the value on top of the stack is an address (`lv`).
   `rv()` emits `iLoad` to turn an address into a value. Assignment and compound assignment use
-  `iPushTop` and `iSwap` to keep the address for the store. `++`/`--` on a memory lvalue use `iIncMem`; on a register parameter they use `iIncReg`.
+  `iPushTop` and `iSwap` to keep the address for the store. `++`/`--` on a memory lvalue use
+  `iIncMem`; on a register parameter they use `iIncReg`.
 - **Optimiser.** `optimizeFunction` runs over one function's IR before it is emitted. It makes
   these peephole rewrites on adjacent instructions:
   - `iPushReg R` followed by `iPopReg R` (the same register) cancel. Both become `iNoop`.
@@ -267,15 +275,19 @@ numbers `SYS_*`.
     than `R`, then `iPopReg R` cancel the push and pop, since those ops do not touch `R` or the stack.
   - Code after an `iRet` or `iJump` is unreachable up to the next `iLabel`, so it becomes `iNoop`.
   - `iPushReg` or `iPushLit` followed by `iDrop` cancel, since the pushed value is discarded.
-  - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source register directly (`test rbx,rbx`), with the move removed.
+  - `iMovAB` into `rax` followed by `iJz`/`iJnz` on `rax` becomes a jump that tests the source
+  register directly (`test rbx,rbx`), with the move removed.
   - `iAddrLocal` followed by `iLoad` becomes `iPushLocal`, so the value is loaded straight from the
     local (no `lea`). `iAddrGlobal` followed by `iLoad` becomes `iLoadGlobal`, which does the same for a global.
   - `iAddrLocal` or `iAddrGlobal` followed by `iIncMem` becomes `iIncLocal` or `iIncGlobal`, which
     does `++`/`--` directly on the variable. A pushed result that is dropped is removed first.
   - `iIncReg` followed by `iDrop` becomes a `++`/`--` that pushes nothing.
-  - `iIncMem` followed by `iPushReg` of the result (`rax`, or `rdx` for the old value) and then `iDrop` becomes an `iIncMem` that pushes nothing.
-  - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes one `iJcc`, which emits `cmp` and a conditional jump. The 0/1 result is never built.
-  - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the jump. This applies when the literal is in the range -2147483647..2147483647.
+  - `iIncMem` followed by `iPushReg` of the result (`rax`, or `rdx` for the old value) and then `iDrop` becomes
+  an `iIncMem` that pushes nothing.
+  - A comparison (`iBin` with `<`, `>`, `<=`, `>=`, `==`, `!=`) followed by `iJz`/`iJnz` on `rax` becomes one `iJcc`,
+  which emits `cmp` and a conditional jump. The 0/1 result is never built.
+  - An `iMovALit` into `rcx` followed by an `iJcc` becomes one `iJccLit`, which emits `cmp rax,imm` and the jump.
+  This applies when the literal is in the range -2147483647..2147483647.
   - An `iMovALit` into `rcx` followed by an `iBin` `*` becomes one `iMulLit`, which emits `imul rax,rax,imm`. The same literal range applies.
   - Removed instructions become `iNoop`. Each rewrite prints a `;` comment into the assembly
   giving the rule and the IR index (for example `; push/pop ->noop at 12`). These comments are
@@ -284,7 +296,8 @@ numbers `SYS_*`.
   `iPushLit` and the result fits in an int and the operation cannot trap (no division by zero, shift
   counts 0..30). It emits one `iPushLit` in place of the operands and the `iBin`.
 - **Register-level IR.** The parser calls `emit`, which expands each op into register-level entries
-  (`iPushReg`, `iPopReg`, `iMovALit`, `iMovAB` and the other ops that work on `rax`, `rcx` and `rdx`). Every push and pop is therefore its own IR entry. The prologue
+  (`iPushReg`, `iPopReg`, `iMovALit`, `iMovAB` and the other ops that work on `rax`, `rcx` and `rdx`).
+  Every push and pop is therefore its own IR entry. The prologue
   (`push rbp; mov rbp,rsp; sub rsp,N`) and the return (`mov rsp,rbp; pop rbp; ret`) are explicit too.
 - **Backend.** Scratch registers are `rax`, `rcx` and `rdx`, so the generated code pushes and pops
   intermediate values on the machine stack. There is no register allocation. The first three
